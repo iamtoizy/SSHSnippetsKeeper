@@ -2,6 +2,7 @@
 
 {$R '000_schema_init.res' 'Database\Schema\000_schema_init.rc'}
 {$R 'Migrations.res' 'Database\Migrations\Migrations.rc'}
+{$R 'LocalizationMaster.res' 'Common\LocalizationMaster.rc'}
 {$R 'SSHSnippetsKeeperVersion.res' 'Resources\SSHSnippetsKeeperVersion.rc'}
 {$R *.dres}
 

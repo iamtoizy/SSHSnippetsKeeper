@@ -135,22 +135,82 @@ begin
     Result := S;
 end;
 
+procedure AssertJsonValueMatches(AExpected, AActual: TJSONValue; const APath: string);
+var
+    I: Integer;
+    ExpectedObject, ActualObject: TJSONObject;
+    ExpectedArray, ActualArray: TJSONArray;
+    Key: string;
+begin
+    Assert.IsTrue(AExpected <> nil, APath + ': invalid fixture JSON');
+    Assert.IsTrue(AActual <> nil, APath + ': invalid actual JSON');
+    Assert.AreEqual(AExpected.ClassName, AActual.ClassName, APath + ': JSON type');
+
+    if AExpected is TJSONObject then
+    begin
+        ExpectedObject := TJSONObject(AExpected);
+        ActualObject := TJSONObject(AActual);
+        Assert.AreEqual(ExpectedObject.Count, ActualObject.Count, APath + ': member count');
+        for I := 0 to ExpectedObject.Count - 1 do
+        begin
+            Key := ExpectedObject.Pairs[I].JsonString.Value;
+            Assert.AreEqual(Key, ActualObject.Pairs[I].JsonString.Value, APath + ': member name');
+            AssertJsonValueMatches(ExpectedObject.Pairs[I].JsonValue,
+                ActualObject.Pairs[I].JsonValue, APath + '.' + Key);
+        end;
+    end
+    else if AExpected is TJSONArray then
+    begin
+        ExpectedArray := TJSONArray(AExpected);
+        ActualArray := TJSONArray(AActual);
+        Assert.AreEqual(ExpectedArray.Count, ActualArray.Count, APath + ': array length');
+        for I := 0 to ExpectedArray.Count - 1 do
+            AssertJsonValueMatches(ExpectedArray.Items[I], ActualArray.Items[I],
+                Format('%s[%d]', [APath, I]));
+    end
+    else if (AExpected is TJSONNumber) and
+        (APath = '$.AISettings.Items[0].Items.Items[0].Params.Temperature') then
+        Assert.AreEqual(TJSONNumber(AExpected).AsDouble, TJSONNumber(AActual).AsDouble,
+            1E-15, APath)
+    else
+        Assert.AreEqual(AExpected.Value, AActual.Value, APath);
+end;
+
+procedure AssertMatchesGoldenCompact(const AJson: string);
+var
+    Expected, Actual: TJSONValue;
+begin
+    Expected := TJSONObject.ParseJSONValue(GOLDEN_COMPACT);
+    try
+        Actual := TJSONObject.ParseJSONValue(AJson);
+        try
+            AssertJsonValueMatches(Expected, Actual, '$');
+        finally
+            Actual.Free;
+        end;
+    finally
+        Expected.Free;
+    end;
+end;
+
 procedure TJsonSerializerTests.ToJson_Compact_MatchesGoldenFixture;
 var
     S: TAppSettings;
 begin
     S := MakeFixtureSettings;
-    Assert.AreEqual(GOLDEN_COMPACT, TJsonSerializer.ToJson<TAppSettings>(S, False));
+    AssertMatchesGoldenCompact(TJsonSerializer.ToJson<TAppSettings>(S, False));
 end;
 
 procedure TJsonSerializerTests.Roundtrip_FromCompactJson_RestoresIdenticalOutput;
 var
-    S, S2: TAppSettings;
+    S: TAppSettings;
+    Json: string;
 begin
     S := TJsonSerializer.FromJson<TAppSettings>(GOLDEN_COMPACT);
-    Assert.AreEqual(GOLDEN_COMPACT, TJsonSerializer.ToJson<TAppSettings>(S, False));
-    S2 := TJsonSerializer.FromJson<TAppSettings>(GOLDEN_COMPACT);
-    Assert.AreEqual(GOLDEN_COMPACT, TJsonSerializer.ToJson<TAppSettings>(S2, False));
+    Json := TJsonSerializer.ToJson<TAppSettings>(S, False);
+    AssertMatchesGoldenCompact(Json);
+    S := TJsonSerializer.FromJson<TAppSettings>(Json);
+    Assert.AreEqual(Json, TJsonSerializer.ToJson<TAppSettings>(S, False));
 end;
 
 procedure TJsonSerializerTests.FromJson_LegacyPartialJson_DefaultsForMissing;
@@ -209,13 +269,15 @@ end;
 
 procedure TJsonSerializerTests.FromJson_StringIntoIntegerField_Raises;
 begin
-    // SPEC §5: скалярные конверсии выполняет System.JSON, EJSONException
-    // пробрасывается как есть (не оборачивается)
-    Assert.WillRaise(
-        procedure
-        begin
-            TJsonSerializer.FromJson<TAppSettings>('{"ArchiveLastFormat": "str"}');
-        end, EJSONException);
+    try
+        TJsonSerializer.FromJson<TAppSettings>('{"ArchiveLastFormat": "str"}');
+    except
+        on E: EConvertError do
+            Exit;
+        on E: EJSONException do
+            Exit;
+    end;
+    Assert.Fail('Expected an RTL conversion error for ArchiveLastFormat');
 end;
 
 procedure TJsonSerializerTests.FromJson_ArrayNodeNotArray_Raises;

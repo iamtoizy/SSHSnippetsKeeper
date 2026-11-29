@@ -84,6 +84,7 @@ begin
         FContext.Executor := nil;
         FContext.OnInput := nil;
         FContext.OnConfirm := nil;
+        FContext.OnLocalError := nil;
         FContext.OnBatchInput := nil;
         FContext.OnRecordRun := nil;
         FContext.OnFocusLost := nil;
@@ -164,7 +165,8 @@ begin
             end;
         end;
     finally
-        if CompletedSuccessfully and Assigned(FContext) and (FContext.SnippetID > 0) and
+        if CompletedSuccessfully and not Terminated and Assigned(FContext) and
+            (TInterlocked.Add(FContext.Canceled, 0) = 0) and (FContext.SnippetID > 0) and
             ((Application = nil) or not Application.Terminated) then
         begin
             var LSnippetID := FContext.SnippetID;

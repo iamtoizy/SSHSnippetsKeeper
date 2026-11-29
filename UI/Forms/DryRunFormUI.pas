@@ -140,6 +140,9 @@ begin
         tlKeyDelay:
             Result := TUIStateLoader.GetMessage('DryRun.Line.KeyDelay', [Line.Detail]);
 
+        tlLocal:
+            Result := TUIStateLoader.GetMessage('Macro.LocalPreview', [Line.Name, Line.Detail]);
+
         tlWarning:
             Result := TUIStateLoader.GetMessage('DryRun.Warn.Unknown', [Line.Macro]);
     end;

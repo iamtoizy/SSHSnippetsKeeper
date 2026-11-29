@@ -343,6 +343,9 @@ begin
                     FActiveSettings.WindowHelper.SetFocusDelay);
             tkSleep:
                 Inc(Ms, Token.Value);
+            tkLocal:
+                if Ms < 30000 then
+                    Ms := 30000;
             tkEnter, tkSendKey:
                 Inc(Ms, FActiveSettings.WindowHelper.KeyPressInterval);
         end;

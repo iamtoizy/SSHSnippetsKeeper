@@ -9,7 +9,7 @@ uses
     ;
 
 type
-    TMacroStepKind = (mskText, mskSleep, mskEnter, mskKey, mskInput, mskValue, mskClearLine, mskKeyDelay);
+    TMacroStepKind = (mskText, mskSleep, mskEnter, mskKey, mskInput, mskValue, mskClearLine, mskKeyDelay, mskLocal);
 
     TMacroStep = record
         Kind: TMacroStepKind;
@@ -24,6 +24,8 @@ type
         ValueKind: string;
         // mskInput: значение по умолчанию или опции SELECT через |
         Default: string;
+        LocalShell: string;
+        LocalSingleLine: Boolean;
     end;
 
 function StepToMacro(const Step: TMacroStep): string;
@@ -162,6 +164,14 @@ begin
 
         mskKeyDelay:
             Result := Format('{KEYDELAY %d}', [Step.Num]);
+
+        mskLocal:
+        begin
+            Result := '{LOCAL:' + Step.LocalShell;
+            if Step.LocalSingleLine then
+                Result := Result + LOCAL_SINGLE_SUFFIX;
+            Result := Result + '|' + Step.Text + ':LOCAL}';
+        end;
     else
         Result := '';
     end;
@@ -238,6 +248,14 @@ begin
                 begin
                     Step.Kind := mskKeyDelay;
                     Step.Num := Token.Value;
+                end;
+
+                tkLocal:
+                begin
+                    Step.Kind := mskLocal;
+                    Step.LocalShell := Token.Text;
+                    Step.Text := Token.DefaultValue;
+                    Step.LocalSingleLine := Token.LocalSingleLine;
                 end;
 
                 tkUnknown:

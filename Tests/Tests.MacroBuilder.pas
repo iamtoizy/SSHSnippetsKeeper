@@ -24,6 +24,8 @@ type
         [Test]
         procedure RoundTrip_ComplexSnippet;
         [Test]
+        procedure RoundTrip_LocalPreservesShellCommandAndOutputMode;
+        [Test]
         procedure UnknownToken_BecomesPlainText;
     end;
 
@@ -69,6 +71,27 @@ begin
     finally
         Engine.Free;
     end;
+end;
+
+procedure TMacroBuilderTests.RoundTrip_LocalPreservesShellCommandAndOutputMode;
+const
+    Cmd = '{LOCAL:CMD|echo alpha&echo beta:LOCAL}';
+    PSCommand = '1 | ForEach-Object {' + #13#10 + '    $_' + #13#10 + '}';
+    PS = '{LOCAL:PS:SINGLE|' + PSCommand + ':LOCAL}';
+var
+    Steps: TArray<TMacroStep>;
+begin
+    Steps := StepsFromMacroText(Cmd + PS);
+    Assert.AreEqual<Integer>(2, Length(Steps));
+    Assert.AreEqual(Ord(mskLocal), Ord(Steps[0].Kind));
+    Assert.AreEqual('CMD', Steps[0].LocalShell);
+    Assert.AreEqual('echo alpha&echo beta', Steps[0].Text);
+    Assert.IsFalse(Steps[0].LocalSingleLine);
+    Assert.AreEqual(Ord(mskLocal), Ord(Steps[1].Kind));
+    Assert.AreEqual('PS', Steps[1].LocalShell);
+    Assert.AreEqual(PSCommand, Steps[1].Text);
+    Assert.IsTrue(Steps[1].LocalSingleLine);
+    Assert.AreEqual(Cmd + PS, StepsToMacro(Steps));
 end;
 
 procedure TMacroBuilderTests.StepToMacro_AllKinds;

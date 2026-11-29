@@ -41,8 +41,10 @@ class function ToJson<T>(const AValue: T; const AFormat: Boolean = True): string
 
 Порядок членов объекта: сначала declared properties, затем declared fields
 типа (в порядке объявления). Для `TAppSettings` это порядок объявления полей
-в `Core.Interfaces.Settings.pas`. Round-trip формата стабилен байт-в-байт
-(проба: `RE_FROM_FMT` = `ROUNDTRIP_COMPACT`).
+в `Core.Interfaces.Settings.pas`. Повторное чтение и запись компактного JSON
+на одной версии RTL сохраняет текст. Совпадение текста между версиями RTL
+не гарантируется: экранирование `/` и число знаков при записи вещественных
+значений могут различаться без изменения данных настроек.
 
 ## 3. Маппинг типов
 
@@ -142,11 +144,11 @@ class function ToJson<T>(const AValue: T; const AFormat: Boolean = True): string
 3. Значение-не-массив там, где ожидается массив.
 4. Неизвестный RTTI-тип (kind вне поддерживаемых) — с именем типа.
 
-Нюанс: конверсии скаляров выполняются `TJSONValue.GetValue<T>`, который на
-несовместимой паре бросает `EJSONException` (System.JSON). Выбор реализации:
-`EJSONException` пробрасывается как есть (не оборачивается) — call sites
-ловят `Exception`, различие класса не наблюдаемо. Покрыто тестом
-(тест-ожидание: `EJSONException`).
+Конверсии скаляров выполняет `TJSONValue.GetValue<T>`. Ошибки RTL
+пробрасываются без оборачивания. Для нечисловой строки в Integer-поле тест
+принимает `EJSONException` (наблюдался в исходной пробе) или `EConvertError`
+(наблюдается в Delphi 23.0). Вызывающий код ловит `Exception` и не различает
+эти классы.
 
 ## 6. Контракты с call sites
 
@@ -187,8 +189,11 @@ class function ToJson<T>(const AValue: T; const AFormat: Boolean = True): string
    Утверждения:
    - `ToJson(S, True)` = строка ROUNDTRIP_FMT (сравнение строка-в-строку;
      заодно фиксирует trailing-newline поведение `Format`);
-   - `ToJson(S, False)` = строка ROUNDTRIP_COMPACT;
-   - `FromJson(ROUNDTRIP_COMPACT)` → `ToJson(S2, False)` = та же строка.
+   - `ToJson(S, False)` соответствует ROUNDTRIP_COMPACT по структуре,
+     порядку полей, типам и разобранным значениям; для `Temperature`
+     допускается абсолютное отклонение до `1E-15`;
+   - `FromJson(ROUNDTRIP_COMPACT)` → `ToJson(S2, False)` проходит ту же
+     проверку; повторное чтение и запись полученного JSON сохраняет его текст.
 2. **READ_LEGACY**: `{"TagsMatchAll": true}` → только `TagsMatchAll=True`,
    остальные члены Default (проверить репрезентативные: `CurrentLanguage=''`,
    `AllowedApplications` пуст, `UISettings.Help.HelpButton.HoverDelay=0`).

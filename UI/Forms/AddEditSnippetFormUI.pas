@@ -1943,6 +1943,8 @@ begin
     AddInsertItem('Macro.InsertValue', '{DATETIME}');
     AddInsertItem('Macro.InsertClearLine', '{CLEAR_LINE}');
     AddInsertItem('Macro.InsertKeyDelay', '{KEYDELAY 100}');
+    AddInsertItem('Macro.InsertLocalCmd', '{LOCAL:CMD:SINGLE|echo Hello from cmd:LOCAL}');
+    AddInsertItem('Macro.InsertLocalPS', '{LOCAL:PS:SINGLE|Get-Date -Format yyyy-MM-dd:LOCAL}');
 
     mContent.OnStatusChange := mContentStatusChange;
     mContent.OnMouseDown := mContentMouseDown;
@@ -2050,7 +2052,8 @@ procedure TAddEditSnippetForm.bMacroHelpClick(Sender: TObject);
 begin
     ShowCustomHelpHtml(
         TUIStateLoader.GetMessage('MacroDoc.Title'),
-        TUIStateLoader.GetMessage('MacroDoc.Body'));
+        TUIStateLoader.GetMessage('MacroDoc.Body') +
+        TUIStateLoader.GetMessage('MacroDoc.Local'));
 end;
 
 procedure TAddEditSnippetForm.miCardEditClick(Sender: TObject);
@@ -2567,6 +2570,14 @@ begin
     // '{' не считается макросом после '$' (bash ${VAR}) и '@' (PS-хэштаблицы).
     NewMulti := TSynMultiSyn.Create(nil);
     NewMulti.DefaultHighlighter := NewBase;
+
+    Scheme := NewMulti.Schemes.Add as TScheme;
+    Scheme.CaseSensitive := True;
+    Scheme.StartExpr := LOCAL_MACRO_START_EXPR;
+    Scheme.EndExpr := LOCAL_MACRO_END_EXPR;
+    Scheme.Highlighter := FMacroBodySyn;
+    Scheme.MarkerAttri.Background := clNone;
+    Scheme.MarkerAttri.Style := [];
 
     Scheme := NewMulti.Schemes.Add as TScheme;
     Scheme.CaseSensitive := True;

@@ -12,14 +12,14 @@ const
     DRY_RUN_WARN_INVALID = 'invalid';
 
 type
-    TMacroTokenKind = (tkText, tkSleep, tkEnter, tkInput, tkSendKey, tkValue, tkClearLine, tkKeyDelay, tkUnknown);
+    TMacroTokenKind = (tkText, tkSleep, tkEnter, tkInput, tkSendKey, tkValue, tkClearLine, tkKeyDelay, tkUnknown, tkLocal);
     TMacroInputType = (mitString, mitNumber, mitHex, mitFloat, mitPassword, mitDate, mitTime, mitDateTime, mitConfirm, mitSelect);
     TMacroParamDescriptor = record
         Name: string;
         InputType: TMacroInputType;
         DefaultValue: string;
     end;
-    TTranscriptKind = (tlText, tlEnter, tlSleep, tlInput, tlConfirm, tlSendKey, tlValue, tlClearLine, tlKeyDelay, tlWarning);
+    TTranscriptKind = (tlText, tlEnter, tlSleep, tlInput, tlConfirm, tlSendKey, tlValue, tlClearLine, tlKeyDelay, tlWarning, tlLocal);
     // Строка предпросмотра сухого прогона: шаг без исполнения
     TTranscriptLine = record
         Kind: TTranscriptKind;
@@ -45,6 +45,7 @@ type
         Executor: ITextExecutor;
         OnInput: TInputCallback;
         OnConfirm: TConfirmCallback;
+        OnLocalError: TProc<string>;
         OnBatchInput: TBatchInputCallback;
         OnRecordRun: TRecordRunCallback;
         OnFocusLost: TProc;

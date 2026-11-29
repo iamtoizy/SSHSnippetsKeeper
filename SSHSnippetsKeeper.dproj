@@ -147,6 +147,9 @@
         <DelphiCompile Include="$(MainSource)">
             <MainSource>MainSource</MainSource>
         </DelphiCompile>
+        <RcCompile Include="Common\LocalizationMaster.rc">
+            <Form>LocalizationMaster.res</Form>
+        </RcCompile>
         <RcCompile Include="Database\Schema\000_schema_init.rc">
             <Form>000_schema_init.res</Form>
         </RcCompile>

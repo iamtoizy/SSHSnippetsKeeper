@@ -55,9 +55,11 @@ uses
     System.SysUtils,
     System.TypInfo,
     Vcl.ComCtrls,
-    Vcl.StdCtrls;
+    Vcl.StdCtrls,
+    Winapi.Windows;
 
 const
+    MASTER_RESOURCE = 'UI_TEXTS_MASTER';
     ERR_KEY_NOT_FOUND     = '[ERROR: Key "%s" not found]';
     ERR_INVALID_STRUCTURE = '[ERROR: Invalid JSON structure at token "%s" in key "%s"]';
     ERR_NO_LANGUAGE_DATA  = '[ERROR: Language data not initialized]';
@@ -75,6 +77,7 @@ var
     // файлы небольшие, поэтому отложенное освобождение дешевле, чем лок
     // на каждом из сотен вызовов GetMessage
     GCachedLanguageData: TJSONObject = nil;
+    GMasterLanguageData: TJSONObject = nil;
     GLanguageLock: TCriticalSection = nil;
     GRetiredLanguageData: TList<TJSONObject> = nil;
 
@@ -120,38 +123,50 @@ begin
     end;
 end;
 
+function ParseLanguageData(const JsonText, SourceName: string): TJSONObject;
+var
+    ParsedValue: TJSONValue;
+begin
+    ParsedValue := TJSONObject.ParseJSONValue(JsonText.Replace(#$FEFF, '').Trim);
+
+    if not Assigned(ParsedValue) then
+        raise Exception.Create('JSON syntax error in ' + SourceName);
+
+    if not (ParsedValue is TJSONObject) then
+    begin
+        ParsedValue.Free;
+        raise Exception.Create('JSON root element is not an object in ' + SourceName);
+    end;
+    Result := TJSONObject(ParsedValue);
+end;
+
+function LoadMasterLanguageData: TJSONObject;
+var
+    Stream: TResourceStream;
+    Reader: TStreamReader;
+begin
+    Stream := TResourceStream.Create(HInstance, MASTER_RESOURCE, RT_RCDATA);
+    try
+        Reader := TStreamReader.Create(Stream, TEncoding.UTF8);
+        try
+            Result := ParseLanguageData(Reader.ReadToEnd, MASTER_RESOURCE);
+        finally
+            Reader.Free;
+        end;
+    finally
+        Stream.Free;
+    end;
+end;
+
 class procedure TUIStateLoader.LoadLanguageFile(const JsonFilePath: string);
 var
-    JsonText: string;
-    ParsedValue: TJSONValue;
     NewData: TJSONObject;
 begin
     if not TFile.Exists(JsonFilePath) then
         Exit;
+    NewData := ParseLanguageData(TFile.ReadAllText(JsonFilePath, TEncoding.UTF8), JsonFilePath);
 
-    // 1. Читаем файл
-    JsonText := TFile.ReadAllText(JsonFilePath, TEncoding.UTF8);
-
-    // 2. Убираем невидимый BOM-символ и лишние пробелы по краям
-    JsonText := JsonText.Replace(#$FEFF, '').Trim;
-
-    // 3. Пробуем распарсить в базовый TJSONValue
-    ParsedValue := TJSONObject.ParseJSONValue(JsonText);
-
-    // Если вернулся nil, значит в самом тексте JSON есть синтаксическая ошибка
-    if not Assigned(ParsedValue) then
-        raise Exception.Create('JSON syntax error! Please check the contents of ' + JsonFilePath + ' using jsonlint.com.');
-
-    // 4. Проверяем, что корень файла - это именно Объект { ... }
-    if not (ParsedValue is TJSONObject) then
-    begin
-        ParsedValue.Free;
-        raise Exception.Create('JSON parsed successfully, but the root element is not an object { }!');
-    end;
-
-    NewData := TJSONObject(ParsedValue);
-
-    // 5. Публикуем снапшот. Старый не освобождаем: его ещё могут читать
+    // Публикуем снапшот. Старый не освобождаем: его ещё могут читать
     // фоновые потоки. Ошибка парсинга выше оставляет рабочим предыдущий
     // файл - это лучше, чем остаться совсем без строк локализации
     GLanguageLock.Enter;
@@ -387,86 +402,71 @@ begin
     end;
 end;
 
+function TryFindMessage(Snapshot: TJSONObject; const MessageKey: string;
+    const Tokens: TArray<string>; out Text: string; out IssueKind: TLocalizationIssueKind): Boolean;
+var
+    Value: TJSONValue;
+    I: Integer;
+begin
+    IssueKind := likInvalidStructure;
+    Value := Snapshot.GetValue('Messages');
+    if not (Value is TJSONObject) then
+    begin
+        Text := '[ERROR: Root node "Messages" is missing or not an object]';
+        Exit(False);
+    end;
+
+    for I := 0 to High(Tokens) - 1 do
+    begin
+        Value := TJSONObject(Value).GetValue(Tokens[I]);
+        if not (Value is TJSONObject) then
+        begin
+            if Value is TJSONString then
+                Text := Format('[ERROR: Token "%s" in key "%s" is a string, expected an object]', [Tokens[I], MessageKey])
+            else
+                Text := Format(ERR_INVALID_STRUCTURE, [Tokens[I], MessageKey]);
+            Exit(False);
+        end;
+    end;
+
+    if Length(Tokens) > 0 then
+        Value := TJSONObject(Value).GetValue(Tokens[High(Tokens)])
+    else
+        Value := nil;
+    if not Assigned(Value) then
+    begin
+        IssueKind := likKeyNotFound;
+        Text := Format(ERR_KEY_NOT_FOUND, [MessageKey]);
+        Exit(False);
+    end;
+
+    if Value is TJSONString then
+        Text := StringReplace(Value.Value, '\n', #13#10, [rfReplaceAll])
+    else
+        Text := Value.ToString;
+    Result := True;
+end;
+
 class function TUIStateLoader.GetMessage(const MessageKey: string): string;
 var
     Snapshot: TJSONObject;
-    MessagesVal, CurrentVal: TJSONValue;
-    CurrentObj: TJSONObject;
     Tokens: TArray<string>;
-    I: Integer;
+    IssueKind: TLocalizationIssueKind;
+    MasterText: string;
 begin
-    // По умолчанию считаем, что ключа вообще нет
-    Result := Format(ERR_KEY_NOT_FOUND, [MessageKey]);
-
-    // Один локальный указатель на снапшот: живой объект, пока мы его читаем
     Snapshot := GCachedLanguageData;
-    if not Assigned(Snapshot) then
-    begin
-        // Файл ещё не загружен - это не промах ключа, записывать нечего
-        Result := ERR_NO_LANGUAGE_DATA;
-        Exit;
-    end;
-
-    // 1. Входим в корневой узел "Messages": его отсутствие - не синтаксическая
-    // ошибка файла (парсинг уже прошёл), а промах структуры, как и битый путь
-    MessagesVal := Snapshot.GetValue('Messages');
-    if not (MessagesVal is TJSONObject) then
-    begin
-        Result := '[ERROR: Root node "Messages" is missing or not an object]';
-        RecordLocalizationIssue(MessageKey, likInvalidStructure);
-        Exit;
-    end;
-
-    CurrentObj := TJSONObject(MessagesVal);
-
-    // 2. Разбираем ключ на массив токенов
     Tokens := MessageKey.Split(['.']);
-    if Length(Tokens) = 0 then
-        Exit;
-
-    // 3. Динамически спускаемся по дереву объектов до предпоследнего узла
-    for I := 0 to High(Tokens) - 1 do
+    if Assigned(Snapshot) then
     begin
-        CurrentVal := CurrentObj.GetValue(Tokens[I]);
-
-        if Assigned(CurrentVal) and (CurrentVal is TJSONString) then
-        begin
-            // Ошибка: мы ждали объект (чтобы идти дальше по точке), а там оказалась строка!
-            Result := Format('[ERROR: Token "%s" in key "%s" is a string, expected an object]', [Tokens[I], MessageKey]);
-            RecordLocalizationIssue(MessageKey, likInvalidStructure);
+        if TryFindMessage(Snapshot, MessageKey, Tokens, Result, IssueKind) then
             Exit;
-        end;
-
-        if Assigned(CurrentVal) and (CurrentVal is TJSONObject) then
-            CurrentObj := TJSONObject(CurrentVal)
-        else
-        begin
-            // Ошибка: такого токена вообще нет в этом объекте
-            Result := Format(ERR_INVALID_STRUCTURE, [Tokens[I], MessageKey]);
-            RecordLocalizationIssue(MessageKey, likInvalidStructure);
-            Exit;
-        end;
-    end;
-
-    // 4. Мы дошли до целевого объекта. Извлекаем из него конечное значение
-    CurrentVal := CurrentObj.GetValue(Tokens[High(Tokens)]);
-
-    if Assigned(CurrentVal) then
-    begin
-        // Если дошли сюда — всё супер, перезаписываем Result правильным переводом
-        if CurrentVal is TJSONString then
-        begin
-            Result := CurrentVal.Value;
-            Result := StringReplace(Result, '\n', #13#10, [rfReplaceAll]);
-        end
-        else
-            Result := CurrentVal.ToString;
+        RecordLocalizationIssue(MessageKey, IssueKind);
     end
     else
-    begin
-        Result := Format(ERR_KEY_NOT_FOUND, [MessageKey]);
-        RecordLocalizationIssue(MessageKey, likKeyNotFound);
-    end;
+        Result := ERR_NO_LANGUAGE_DATA;
+
+    if TryFindMessage(GMasterLanguageData, MessageKey, Tokens, MasterText, IssueKind) then
+        Result := MasterText;
 end;
 
 class function TUIStateLoader.HasPendingLocalizationIssues: Boolean;
@@ -546,6 +546,7 @@ begin
 end;
 
 initialization
+    GMasterLanguageData := LoadMasterLanguageData;
     GLanguageLock := TCriticalSection.Create;
     GRetiredLanguageData := TList<TJSONObject>.Create;
     GPendingIssuesLock := TCriticalSection.Create;
@@ -567,6 +568,7 @@ finalization
         FreeAndNil(GRetiredLanguageData);
     end;
 
+    FreeAndNil(GMasterLanguageData);
     if Assigned(GCachedLanguageData) then
         FreeAndNil(GCachedLanguageData);
     if Assigned(GLanguageLock) then

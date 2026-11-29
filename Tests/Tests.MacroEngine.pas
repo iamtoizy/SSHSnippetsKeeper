@@ -19,6 +19,18 @@ type
         [Test]
         procedure PlainText_SingleTextAction;
         [Test]
+        procedure Local_Cmd_OnlyStdoutAndNoFinalEnter;
+        [Test]
+        procedure Local_PS_BracesAndUtf8;
+        [Test]
+        procedure Local_SingleLine_AcceptsOneTrailingBreak;
+        [Test]
+        procedure Local_SingleLine_RejectsAnyRemainingBreak;
+        [Test]
+        procedure Local_RejectAndDryRun;
+        [Test]
+        procedure Local_MalformedAndNonzeroExit;
+        [Test]
         procedure Mixed_ProducesThreeActions;
         [Test]
         procedure Sleep_ParsedAsSleepAction;
@@ -213,6 +225,213 @@ begin
         Assert.IsTrue(Actions[0] is TTypeTextAction);
     finally
         Ctx.Free;
+        Engine.Free;
+    end;
+end;
+
+procedure TMacroEngineTests.Local_Cmd_OnlyStdoutAndNoFinalEnter;
+var
+    Engine: TMacroEngine;
+    Context: TMacroContext;
+    Recorder: TRecorderExecutor;
+    Action: IScriptAction;
+    Confirmed: Integer;
+begin
+    Engine := TMacroEngine.Create;
+    Context := MakeContext;
+    try
+        Confirmed := 0;
+        Recorder := TRecorderExecutor.Create;
+        Context.Executor := Recorder;
+        Context.OnConfirm :=
+            function(const Prompt: string): Boolean
+            begin
+                Inc(Confirmed);
+                Assert.IsTrue(Prompt.Contains('echo host1'));
+                Result := True;
+            end;
+        for Action in Engine.Parse('hosts={LOCAL:CMD|echo host1&echo ignored 1>&2&echo host2:LOCAL};', Context) do
+            Action.Execute;
+        Assert.AreEqual(1, Confirmed);
+        Assert.AreEqual('hosts=host1' + #13#10 + 'host2;', Recorder.Recorded);
+    finally
+        Context.Free;
+        Engine.Free;
+    end;
+end;
+
+procedure TMacroEngineTests.Local_PS_BracesAndUtf8;
+var
+    Engine: TMacroEngine;
+    Context: TMacroContext;
+    Recorder: TRecorderExecutor;
+    Action: IScriptAction;
+begin
+    Engine := TMacroEngine.Create;
+    Context := MakeContext;
+    try
+        Recorder := TRecorderExecutor.Create;
+        Context.Executor := Recorder;
+        Context.OnConfirm :=
+            function(const Prompt: string): Boolean
+            begin
+                Result := True;
+            end;
+        for Action in Engine.Parse('{local:ps|1 | ForEach-Object { [char]0x410 + "$_" }:local}{ENTER}', Context) do
+            Action.Execute;
+        Assert.AreEqual(string(#$0410'1'#10), Recorder.Recorded);
+    finally
+        Context.Free;
+        Engine.Free;
+    end;
+end;
+
+procedure TMacroEngineTests.Local_SingleLine_AcceptsOneTrailingBreak;
+var
+    Engine: TMacroEngine;
+    Context: TMacroContext;
+    Recorder: TRecorderExecutor;
+    Action: IScriptAction;
+begin
+    Engine := TMacroEngine.Create;
+    Context := MakeContext;
+    try
+        Recorder := TRecorderExecutor.Create;
+        Context.Executor := Recorder;
+        Context.OnConfirm :=
+            function(const Prompt: string): Boolean
+            begin
+                Result := True;
+            end;
+        for Action in Engine.Parse('{local:cmd:single|echo host:local};', Context) do
+            Action.Execute;
+        Assert.AreEqual('host;', Recorder.Recorded);
+    finally
+        Context.Free;
+        Engine.Free;
+    end;
+end;
+
+procedure TMacroEngineTests.Local_SingleLine_RejectsAnyRemainingBreak;
+const
+    Commands: array [0..2] of string = (
+        '{LOCAL:CMD:SINGLE|echo host&echo(:LOCAL}',
+        '{LOCAL:PS:SINGLE|[Console]::Write("a`rb"):LOCAL}',
+        '{LOCAL:PS:SINGLE|[Console]::Write("a`nb"):LOCAL}');
+var
+    Engine: TMacroEngine;
+    Context: TMacroContext;
+    Recorder: TRecorderExecutor;
+    Action: IScriptAction;
+    Command, ErrorText, NotifiedText: string;
+begin
+    Engine := TMacroEngine.Create;
+    Context := MakeContext;
+    try
+        Recorder := TRecorderExecutor.Create;
+        Context.Executor := Recorder;
+        Context.OnConfirm :=
+            function(const Prompt: string): Boolean
+            begin
+                Result := True;
+            end;
+        Context.OnLocalError :=
+            procedure(Detail: string)
+            begin
+                NotifiedText := Detail;
+            end;
+        for Command in Commands do
+        begin
+            ErrorText := '';
+            NotifiedText := '';
+            try
+                for Action in Engine.Parse(Command + 'suffix', Context) do
+                    Action.Execute;
+            except
+                on E: Exception do
+                    ErrorText := E.Message;
+            end;
+            Assert.IsTrue(ErrorText.Contains('LOCAL:SINGLE'), ErrorText);
+            Assert.AreEqual(ErrorText, NotifiedText);
+            Assert.AreEqual('', Recorder.Recorded);
+        end;
+    finally
+        Context.Free;
+        Engine.Free;
+    end;
+end;
+
+procedure TMacroEngineTests.Local_RejectAndDryRun;
+const
+    Text = '{LOCAL:CMD|exit /b 41:LOCAL}';
+var
+    Engine: TMacroEngine;
+    Context: TMacroContext;
+    Lines: TArray<TTranscriptLine>;
+    Action: IScriptAction;
+    ConfirmCount: Integer;
+begin
+    Engine := TMacroEngine.Create;
+    Context := MakeContext;
+    try
+        ConfirmCount := 0;
+        Context.OnConfirm :=
+            function(const Prompt: string): Boolean
+            begin
+                Inc(ConfirmCount);
+                Result := False;
+            end;
+        Lines := Engine.DryRunTranscript(Text, Context);
+        Assert.AreEqual<Integer>(1, Length(Lines));
+        Assert.AreEqual(Ord(tlLocal), Ord(Lines[0].Kind));
+        Assert.AreEqual('exit /b 41', Lines[0].Detail);
+        for Action in Engine.Parse(Text, Context) do
+            Action.Execute;
+        Assert.AreEqual(0, ConfirmCount);
+        Context.DryRun := False;
+        for Action in Engine.Parse(Text, Context) do
+            Action.Execute;
+        Assert.AreEqual(1, ConfirmCount);
+        Assert.AreEqual(1, Context.Canceled);
+    finally
+        Context.Free;
+        Engine.Free;
+    end;
+end;
+
+procedure TMacroEngineTests.Local_MalformedAndNonzeroExit;
+var
+    Engine: TMacroEngine;
+    Context: TMacroContext;
+    Recorder: TRecorderExecutor;
+    Actions: TArray<IScriptAction>;
+    ErrorText: string;
+begin
+    Engine := TMacroEngine.Create;
+    Context := MakeContext;
+    try
+        Assert.AreEqual<Integer>(1, Length(Engine.ValidateCommands('{LOCAL:PS|{ENTER}')));
+        Assert.AreEqual<Integer>(1, Length(Engine.ValidateCommands('{LOCAL:OTHER|echo host:LOCAL}')));
+        Assert.AreEqual<Integer>(1, Length(Engine.ValidateCommands('{LOCAL:CMD| :LOCAL}')));
+        Recorder := TRecorderExecutor.Create;
+        Context.Executor := Recorder;
+        Context.OnConfirm :=
+            function(const Prompt: string): Boolean
+            begin
+                Result := True;
+            end;
+        Actions := Engine.Parse('{LOCAL:CMD|echo partial&exit /b 7:LOCAL}', Context);
+        ErrorText := '';
+        try
+            Actions[0].Execute;
+        except
+            on E: Exception do
+                ErrorText := E.Message;
+        end;
+        Assert.IsTrue(ErrorText.Contains('code 7'), ErrorText);
+        Assert.AreEqual('', Recorder.Recorded);
+    finally
+        Context.Free;
         Engine.Free;
     end;
 end;

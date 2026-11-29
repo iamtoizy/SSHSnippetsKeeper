@@ -17,7 +17,11 @@ const
     MAX_RANDOM_LENGTH = 1024;
     DEFAULT_DATETIME_FORMAT = 'yyyy-MM-dd HH:mm:ss';
     RANDOM_CHARSET = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    MACRO_TOKEN_EXPR = '\{([^}]*)\}';
+    LOCAL_SINGLE_SUFFIX = ':SINGLE';
+    LOCAL_MACRO_START_EXPR = '\{(?=(?i:LOCAL:))';
+    LOCAL_MACRO_END_EXPR = '(?i::LOCAL\})';
+    MACRO_TOKEN_EXPR = '\{(?|((?i:LOCAL:)[\s\S]*?)(?:' + LOCAL_MACRO_END_EXPR + '|\z)' +
+        '|([^}]*)\})';
 
     // Единый реестр имён макросов (источник истины, ровно как парсит
     // ParseTokens): подсветка схемы в TSynMultiSyn собирается из него
@@ -25,7 +29,7 @@ const
     // {DATETIME:fmt}, {ENV:VAR}, {CLIPBOARD} и т.д.
     MACRO_BASE_NAMES: TArray<string> = [
         'CLEAR_LINE', 'CLIPBOARD', 'COUNTER', 'DATETIME', 'ENTER', 'ENV',
-        'INPUT', 'KEYDELAY', 'RANDOM', 'SENDKEY', 'SENDKEYEX', 'SLEEP', 'UUID'
+        'INPUT', 'KEYDELAY', 'LOCAL', 'RANDOM', 'SENDKEY', 'SENDKEYEX', 'SLEEP', 'UUID'
     ];
 
 function IsKnownMacroName(const AName: string): Boolean;
@@ -40,6 +44,7 @@ type
         InputType: TMacroInputType;
         DefaultValue: string;
         KeyModifiers: Integer;
+        LocalSingleLine: Boolean;
         // Макрос распознан, но в аргументе опечатка (плохой SLEEP/KEYDELAY,
         // мусор в значении по умолчанию INPUT, неверная длина RANDOM).
         // Исполняется с прежним смягчением, карточка рисуется красной
@@ -126,7 +131,10 @@ begin
         begin
             if I > 0 then
                 Sb.Append('|');
-            Sb.Append(Names[I]);
+            if Names[I] = 'LOCAL' then
+                Sb.Append('LOCAL(?!:)')
+            else
+                Sb.Append(Names[I]);
         end;
         Sb.Append(')(?=[\[:\s}]))');
         Result := Sb.ToString;
@@ -425,6 +433,7 @@ begin
                     Token.DefaultValue := '';
                     Token.KeyModifiers := 0;
                     Token.Invalid := False;
+                    Token.LocalSingleLine := False;
                     Token.StartOffset := LastPos;
                     Token.Length := MatchStart - LastPos;
                     Tokens.Add(Token);
@@ -447,6 +456,7 @@ begin
             Token.DefaultValue := '';
             Token.KeyModifiers := 0;
             Token.Invalid := False;
+            Token.LocalSingleLine := False;
             Token.StartOffset := MatchStart;
             Token.Length := Match.Length;
 
@@ -463,6 +473,28 @@ begin
 
             if MacroBraceIsPlainText(Text, Match.Groups[1].Value, MatchStart) then
             begin
+                LastPos := MatchStart + Match.Length;
+                Continue;
+            end;
+
+            if ValueDir = 'LOCAL' then
+            begin
+                P := Pos('|', ValueArg);
+                Token.Text := UpperCase(Copy(ValueArg, 1, P - 1));
+                Token.LocalSingleLine := Token.Text.EndsWith(LOCAL_SINGLE_SUFFIX);
+                if Token.LocalSingleLine then
+                    SetLength(Token.Text, Length(Token.Text) - Length(LOCAL_SINGLE_SUFFIX));
+                Token.DefaultValue := Copy(ValueArg, P + 1, MaxInt);
+                if (P > 0) and SameText(Copy(Match.Value, Match.Length - 6, 7), ':LOCAL}') and
+                    ((Token.Text = 'CMD') or (Token.Text = 'PS')) and
+                    (Trim(Token.DefaultValue) <> '') and (Pos(#0, Token.DefaultValue) = 0) then
+                    Token.Kind := tkLocal
+                else
+                begin
+                    Token.Kind := tkUnknown;
+                    Token.Text := '{LOCAL}';
+                end;
+                Tokens.Add(Token);
                 LastPos := MatchStart + Match.Length;
                 Continue;
             end;
@@ -600,6 +632,7 @@ begin
             Token.DefaultValue := '';
             Token.KeyModifiers := 0;
             Token.Invalid := False;
+            Token.LocalSingleLine := False;
             Token.StartOffset := LastPos;
             Token.Length := Length(Text) - LastPos + 1;
             Tokens.Add(Token);
@@ -864,6 +897,8 @@ begin
                     Actions.Add(TClearLineAction.Create(Context));
                 tkKeyDelay:
                     Actions.Add(TSetKeyDelayAction.Create(Context, Token.Value));
+                tkLocal:
+                    Actions.Add(TLocalAction.Create(Context, Token.Text, Token.DefaultValue, Token.LocalSingleLine));
                 tkUnknown:
                     ;
             end;
@@ -982,6 +1017,14 @@ begin
                     begin
                         Line.Kind := tlKeyDelay;
                         Line.Detail := IntToStr(Token.Value);
+                    end;
+                tkLocal:
+                    begin
+                        Line.Kind := tlLocal;
+                        Line.Name := Token.Text;
+                        if Token.LocalSingleLine then
+                            Line.Name := Line.Name + LOCAL_SINGLE_SUFFIX;
+                        Line.Detail := Token.DefaultValue;
                     end;
                 tkUnknown:
                     begin

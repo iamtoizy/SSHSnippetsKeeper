@@ -71,6 +71,8 @@ function RunCmdCommand(const WorkingDir, Command: string; out Output: string; Ti
 procedure LogMsg(const Msg: string);
 { Логирование исключений (class + message) + контекст }
 procedure LogException(const Context: string; E: Exception);
+function CaptureLocalStdout(const Command: string; PowerShell: Boolean;
+    const IsCanceled: TFunc<Boolean>; out Output: string): Boolean;
 
 implementation
 
@@ -696,6 +698,194 @@ begin
         Output := SB.ToString;
     finally
         SB.Free;
+    end;
+end;
+
+function CaptureLocalStdout(const Command: string; PowerShell: Boolean;
+    const IsCanceled: TFunc<Boolean>; out Output: string): Boolean;
+const
+    TimeoutMs = 30000;
+    MaxOutputBytes = 65536;
+var
+    Security: TSecurityAttributes;
+    Info: TStartupInfoExW;
+    Process: TProcessInformation;
+    JobLimits: TJobObjectExtendedLimitInformation;
+    Job, ReadPipe, WritePipe, NullDevice: THandle;
+    Handles: array[0..1] of THandle;
+    AttrSize: NativeUInt;
+    AttrReady, InJob: Boolean;
+    Dir: array[0..MAX_PATH] of Char;
+    Len, Available, BytesRead, ExitCode, CodePage, WaitResult: DWORD;
+    Deadline: UInt64;
+    Exe, Args, FullCommand: string;
+    Bytes: TBytes;
+    Size, Offset, CharCount: Integer;
+    ErrorCode: DWORD;
+begin
+    Output := '';
+    Result := False;
+    Job := 0;
+    ReadPipe := 0;
+    WritePipe := 0;
+    NullDevice := INVALID_HANDLE_VALUE;
+    Process := Default(TProcessInformation);
+    Info := Default(TStartupInfoExW);
+    AttrReady := False;
+    InJob := False;
+    try
+        Len := GetSystemDirectoryW(@Dir[0], Length(Dir));
+        if (Len = 0) or (Len >= Length(Dir)) then
+            RaiseLastOSError;
+        SetString(Exe, PChar(@Dir[0]), Len);
+        if PowerShell then
+        begin
+            Exe := Exe + '\WindowsPowerShell\v1.0\powershell.exe';
+            Args := ' -NoLogo -NoProfile -NonInteractive -EncodedCommand ' +
+                TNetEncoding.Base64.EncodeBytesToString(TEncoding.Unicode.GetBytes(
+                    '$ErrorActionPreference = ''Stop''; [Console]::OutputEncoding = ' +
+                    '[System.Text.UTF8Encoding]::new($false); ' + Command + sLineBreak +
+                    'if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }')).Replace(#13, '').Replace(#10, '');
+            CodePage := CP_UTF8;
+        end
+        else
+        begin
+            Exe := Exe + '\cmd.exe';
+            Args := ' /d /s /c "' + Command + '"';
+            CodePage := GetOEMCP;
+        end;
+        FullCommand := '"' + Exe + '"' + Args;
+        UniqueString(FullCommand);
+
+        Job := CreateJobObject(nil, nil);
+        if Job = 0 then
+            RaiseLastOSError;
+        JobLimits := Default(TJobObjectExtendedLimitInformation);
+        JobLimits.BasicLimitInformation.LimitFlags := JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        Win32Check(SetInformationJobObject(Job, JobObjectExtendedLimitInformation,
+            @JobLimits, SizeOf(JobLimits)));
+
+        Security := Default(TSecurityAttributes);
+        Security.nLength := SizeOf(Security);
+        Security.bInheritHandle := True;
+        Win32Check(CreatePipe(ReadPipe, WritePipe, @Security, 0));
+        NullDevice := CreateFile('NUL', GENERIC_READ or GENERIC_WRITE,
+            FILE_SHARE_READ or FILE_SHARE_WRITE, @Security, OPEN_EXISTING, 0, 0);
+        if NullDevice = INVALID_HANDLE_VALUE then
+            RaiseLastOSError;
+
+        AttrSize := 0;
+        InitializeProcThreadAttributeList(nil, 1, 0, AttrSize);
+        if AttrSize = 0 then
+            RaiseLastOSError;
+        GetMem(Info.lpAttributeList, AttrSize);
+        Win32Check(InitializeProcThreadAttributeList(Info.lpAttributeList, 1, 0, AttrSize));
+        AttrReady := True;
+        Handles[0] := WritePipe;
+        Handles[1] := NullDevice;
+        Win32Check(UpdateProcThreadAttributeRaw(Info.lpAttributeList, 0,
+            PROC_THREAD_ATTRIBUTE_HANDLE_LIST, @Handles, SizeOf(Handles), nil, nil));
+        Info.StartupInfo.cb := SizeOf(Info);
+        Info.StartupInfo.dwFlags := STARTF_USESTDHANDLES;
+        Info.StartupInfo.hStdInput := NullDevice;
+        Info.StartupInfo.hStdError := NullDevice;
+        Info.StartupInfo.hStdOutput := WritePipe;
+        if IsCanceled() then
+            Exit;
+        Win32Check(CreateProcess(PChar(Exe), PChar(FullCommand), nil, nil, True,
+            CREATE_SUSPENDED or CREATE_NO_WINDOW or CREATE_EXTENDED_STARTUPINFO_PRESENT,
+            nil, nil, Info.StartupInfo, Process));
+        Win32Check(AssignProcessToJobObject(Job, Process.hProcess));
+        InJob := True;
+        if IsCanceled() then
+            Exit;
+        if ResumeThread(Process.hThread) = DWORD(-1) then
+            RaiseLastOSError;
+        CloseHandle(WritePipe);
+        WritePipe := 0;
+
+        Deadline := GetTickCount64 + TimeoutMs;
+        SetLength(Bytes, MaxOutputBytes);
+        Size := 0;
+        while True do
+        begin
+            if IsCanceled() then
+                Exit;
+            if GetTickCount64 >= Deadline then
+                raise Exception.Create('LOCAL: execution timed out (30 s).');
+            Available := 0;
+            if not PeekNamedPipe(ReadPipe, nil, 0, nil, @Available, nil) then
+            begin
+                ErrorCode := GetLastError;
+                if ErrorCode <> ERROR_BROKEN_PIPE then
+                    RaiseLastOSError(ErrorCode);
+            end;
+            if Available > 0 then
+            begin
+                if Available > DWORD(MaxOutputBytes - Size) then
+                    raise Exception.Create('LOCAL: stdout exceeded 64 KiB.');
+                Win32Check(ReadFile(ReadPipe, Bytes[Size], Available, BytesRead, nil));
+                Inc(Size, BytesRead);
+                Continue;
+            end;
+            WaitResult := WaitForSingleObject(Process.hProcess, 25);
+            if WaitResult = WAIT_OBJECT_0 then
+            begin
+                Available := 0;
+                if PeekNamedPipe(ReadPipe, nil, 0, nil, @Available, nil) then
+                begin
+                    if Available > 0 then
+                        Continue;
+                end
+                else
+                begin
+                    ErrorCode := GetLastError;
+                    if ErrorCode <> ERROR_BROKEN_PIPE then
+                        RaiseLastOSError(ErrorCode);
+                end;
+                Break;
+            end;
+            if WaitResult <> WAIT_TIMEOUT then
+                RaiseLastOSError;
+        end;
+        Win32Check(GetExitCodeProcess(Process.hProcess, ExitCode));
+        if ExitCode <> 0 then
+            raise Exception.CreateFmt('LOCAL: process exited with code %s.', [UIntToStr(ExitCode)]);
+
+        Offset := 0;
+        if (CodePage = CP_UTF8) and (Size >= 3) and
+           (Bytes[0] = $EF) and (Bytes[1] = $BB) and (Bytes[2] = $BF) then
+            Offset := 3;
+        if Size > Offset then
+        begin
+            CharCount := MultiByteToWideChar(CodePage, MB_ERR_INVALID_CHARS,
+                PAnsiChar(@Bytes[Offset]), Size - Offset, nil, 0);
+            if CharCount = 0 then
+                RaiseLastOSError;
+            SetLength(Output, CharCount);
+            if MultiByteToWideChar(CodePage, MB_ERR_INVALID_CHARS,
+                PAnsiChar(@Bytes[Offset]), Size - Offset, PChar(Output), CharCount) = 0 then
+                RaiseLastOSError;
+        end;
+        Result := not IsCanceled();
+    finally
+        if (Process.hProcess <> 0) and not InJob then
+            TerminateProcess(Process.hProcess, 1);
+        if Job <> 0 then
+            CloseHandle(Job);
+        if Process.hThread <> 0 then
+            CloseHandle(Process.hThread);
+        if Process.hProcess <> 0 then
+            CloseHandle(Process.hProcess);
+        if AttrReady then
+            DeleteProcThreadAttributeList(Info.lpAttributeList);
+        FreeMem(Info.lpAttributeList);
+        if NullDevice <> INVALID_HANDLE_VALUE then
+            CloseHandle(NullDevice);
+        if WritePipe <> 0 then
+            CloseHandle(WritePipe);
+        if ReadPipe <> 0 then
+            CloseHandle(ReadPipe);
     end;
 end;
 

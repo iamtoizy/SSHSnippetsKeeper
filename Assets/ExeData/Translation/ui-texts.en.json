@@ -2538,11 +2538,18 @@
       "VersionTooNew": "Bundle version (%d) is newer than supported (%d). Update the app"
     },
     "MacroDoc": {
+      "Local": "<h3>Local commands: LOCAL</h3><ul><li><code>{LOCAL:CMD|echo Hello from cmd:LOCAL}</code> — run via cmd.exe.</li><li><code>{LOCAL:PS|Get-Date -Format yyyy-MM-dd:LOCAL}</code> — run via Windows PowerShell.</li></ul><p>The command runs on your computer after confirmation, not in the target terminal. Preview does not run it. Only the standard output (stdout) of a successful command is typed into the target window, without interpreting it as macros. On failure, snippet typing stops.</p><p>One trailing line break is removed; every remaining line break presses Enter. To reject remaining line breaks without typing any of the command output, select Single line in the builder or add <code>:SINGLE</code> after the shell, for example <code>{LOCAL:CMD:SINGLE|echo hello:LOCAL}</code>. The builder also lets you select CMD or Windows PowerShell and edit the command. To supply arguments for a single command, make your script emit one line and add <code>{ENTER}</code> where that command should run. Do not send secrets or untrusted text to the terminal.</p>",
       "Title": "Macros: how it works",
       "Body": "<h3>Basics</h3><p>The snippet is typed into the target window character by character, like keyboard input. Every new line of text sends ENTER. Macros in curly braces are replaced with values at run time. A mistake in macro parameters highlights the card in red but does not abort the run — the value falls back to safe default behavior.</p><h3>Card navigation</h3><p><code>Ctrl+Alt+→</code> and <code>Ctrl+Alt+←</code> — next and previous card; <code>Ctrl+Alt+↓</code> and <code>Ctrl+Alt+↑</code> — nearest card on the line below or above. Plain <code>Ctrl+←/→</code> and <code>Ctrl+↓/↑</code> keep working as regular editor keys.</p><ul><li><code>Enter</code> or <code>F2</code> on a card — open the card editor.</li><li><code>Ctrl+Shift+D</code> — duplicate the card, <code>Ctrl+Del</code> — delete it.</li><li><code>Ctrl+Shift+C</code> / <code>Ctrl+Shift+V</code> — copy / paste a card.</li></ul><h3>Data input: INPUT</h3><ul><li><code>{INPUT Name}</code> — asks for text and inserts it at the macro position.</li><li><code>{INPUT[NUMBER:100] Size}</code> — types: STRING, NUMBER, HEX, FLOAT, PASSWORD, DATE, TIME, DATETIME; after the colon comes the default value.</li><li><code>{INPUT[SELECT:prod|stage|dev] Env}</code> — pick one value from a list (options separated by |).</li><li><code>{INPUT[Confirm] Proceed?}</code> — pause and wait for confirmation.</li><li>An underscore _ can be used instead of a space in date values.</li></ul><h3>Substituted values</h3><ul><li><code>{DATETIME:yyyy-MM-dd}</code> — current date and time, FormatDateTime mask; default yyyy-MM-dd HH:mm:ss.</li><li><code>{UUID}</code> — new lowercase UUID.</li><li><code>{RANDOM:16}</code> — random string of the given length (default 16, max 1024).</li><li><code>{ENV:HOME}</code> — environment variable value.</li><li><code>{CLIPBOARD}</code> — clipboard text at run time.</li></ul><h3>COUNTER counter</h3><p><code>{COUNTER}</code> — sequential run number of the snippet: 1, 2, 3… Each snippet has its own state; the state is stored in the shared appstate.json file (next to settings.json) and survives application restarts.</p><p>Parameters are separated by a semicolon:</p><ul><li><code>start=N</code> — initial value, applies while the counter has no stored state;</li><li><code>step=N</code> — increment applied after each take (0 is forbidden, negative allowed);</li><li><code>pad=N</code> — zero-padding on the left to N digits (1..18), display only;</li><li><code>current</code> — return this run's number without incrementing the counter;</li><li><code>volatile</code> — do not persist the change across runs.</li></ul><p>Examples: <code>{COUNTER:start=100;step=2;pad=3}</code> yields 100, 102, 104… To repeat the same number twice in one run: <code>{COUNTER}</code> … <code>{COUNTER:current}</code>. One-off counter without saving to file: <code>{COUNTER:volatile}</code>. Reset values in Settings, the Counters tab.</p><h3>Terminal control</h3><ul><li><code>{SLEEP 500}</code> — pause in milliseconds (max 600000).</li><li><code>{ENTER}</code> — press ENTER.</li><li><code>{SENDKEY CTRL+C}</code> — key by name (ENTER, TAB, F1-F12), character or VK code; combinations with CTRL, ALT, SHIFT are supported.</li><li><code>{CLEAR_LINE}</code> — clear the current line: Ctrl+C, pause, Ctrl+U.</li><li><code>{KEYDELAY 20}</code> — delay between characters for the following text (ms).</li></ul><h3>Card editor</h3><p>Double-click a card to edit the step, drag cards to reorder. A red card means a mistake in the step parameters.</p>"
     },
     "MacroBuilder": {
+      "LocalShell": "Local shell:",
+      "LocalCommand": "Command:",
+      "LocalOutput": "Output mode:",
+      "LocalMultiline": "Multiple lines (line breaks press Enter)",
+      "LocalSingleLine": "Single line (reject line breaks)",
       "StepType": {
+        "Local": "Local command (LOCAL)",
         "Sleep": "Pause",
         "Enter": "ENTER",
         "Key": "Key",
@@ -2563,6 +2570,7 @@
       "Error": {
         "BadKey": "Unknown key: %s",
         "EnvEmpty": "Set a variable name for ENV",
+        "BadLocalCommand": "Enter a command without the :LOCAL} delimiter.",
         "BadMs": "Delay must be an integer >= 0 (ms)",
         "BadRandom": "RANDOM length must be an integer >= 1",
         "BadCounter": "Invalid COUNTER parameters. Allowed: start=N, step=N (non-zero), pad=N (1..18), current, volatile",
@@ -2574,6 +2582,11 @@
       "StopPanelTitle": "Typing snippet...",
       "StopButton": "Stop",
       "TargetWindowClosed": "Target window closed — typing aborted.",
+      "LocalConfirm": "Run this %s command on this computer as your user? Its output will be typed into the target window; internal line breaks press Enter.",
+      "LocalPreview": "Local %s command (not executed; confirmation required at run time): %s",
+      "LocalConfirmSingle": "Run this %s command on this computer as your user? Only single-line output will be typed into the target window.",
+      "LocalMultilineOutput": "LOCAL:SINGLE requires single-line output. No command output was typed.",
+      "LocalError": "The local command failed. Typing was stopped.\n\n%s",
       "PauseWaiting": "Paused: switch back to the target window — typing will resume",
       "UnknownCommand": "Unknown command %s — typing aborted.",
       "TypingInProgress": "Snippet typing is in progress — wait for completion and run again.",
@@ -2590,7 +2603,9 @@
       "InsertInput": "Input (INPUT)",
       "InsertValue": "Value (DATETIME/UUID/...)",
       "InsertClearLine": "Clear line (CLEAR_LINE)",
-      "InsertKeyDelay": "Key delay (KEYDELAY)"
+      "InsertKeyDelay": "Key delay (KEYDELAY)",
+      "InsertLocalCmd": "Local CMD command (LOCAL)",
+      "InsertLocalPS": "Local PowerShell command (LOCAL)"
     },
     "TagEditorForm": {
       "InputQueryTitle": "New Tag",

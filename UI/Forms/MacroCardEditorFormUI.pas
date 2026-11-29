@@ -27,6 +27,8 @@ type
         cbProp2: TComboBox;
         lbProp3: TLabel;
         cbProp3: TComboBox;
+        mLocalCommand: TMemo;
+        cbLocalOutput: TComboBox;
         pnlButtons: TPanel;
         bCancel: TButton;
         bOK: TButton;
@@ -68,12 +70,14 @@ uses
     ;
 
 const
-    STEP_KINDS: array [0 .. 6] of TMacroStepKind =
-        (mskSleep, mskEnter, mskKey, mskInput, mskValue, mskClearLine, mskKeyDelay);
+    STEP_KINDS: array [0 .. 7] of TMacroStepKind =
+        (mskSleep, mskEnter, mskKey, mskInput, mskValue, mskClearLine, mskKeyDelay, mskLocal);
 
-    KEY_NAMES: array [0 .. 6] of string =
+    KEY_NAMES: array [0 .. 7] of string =
         ('StepType.Sleep', 'StepType.Enter', 'StepType.Key',
-         'StepType.Input', 'StepType.Value', 'StepType.ClearLine', 'StepType.KeyDelay');
+         'StepType.Input', 'StepType.Value', 'StepType.ClearLine', 'StepType.KeyDelay', 'StepType.Local');
+
+    LOCAL_SHELLS: array [0 .. 1] of string = ('CMD', 'PS');
 
     VALUE_KINDS: array [0 .. 5] of string =
         ('DATETIME', 'UUID', 'RANDOM', 'COUNTER', 'ENV', 'CLIPBOARD');
@@ -154,7 +158,9 @@ begin
 
     ApplyLiveValidation;
 
-    if cbProp1.Visible then
+    if mLocalCommand.Visible then
+        ActiveControl := mLocalCommand
+    else if cbProp1.Visible then
         ActiveControl := cbProp1
     else if cbPropType.Visible then
         ActiveControl := cbPropType
@@ -254,6 +260,8 @@ begin
         cbProp2.Visible := False;
         lbProp3.Visible := False;
         cbProp3.Visible := False;
+        mLocalCommand.Visible := False;
+        cbLocalOutput.Visible := False;
 
         KindIdx := -1;
         for I := Low(STEP_KINDS) to High(STEP_KINDS) do
@@ -268,6 +276,25 @@ begin
         AddRow(lbStepType, cbStepType);
 
         case FStep.Kind of
+            mskLocal:
+            begin
+                lbPropType.Caption := TUIStateLoader.GetMessage('MacroBuilder.LocalShell');
+                SetComboItems(cbPropType, ['CMD', 'Windows PowerShell']);
+                cbPropType.ItemIndex := Ord(FStep.LocalShell = 'PS');
+                AddRow(lbPropType, cbPropType);
+
+                lbProp1.Caption := TUIStateLoader.GetMessage('MacroBuilder.LocalCommand');
+                AddRow(lbProp1, mLocalCommand);
+                mLocalCommand.Text := FStep.Text;
+                Inc(FNextTop, mLocalCommand.Height - cbProp1.Height);
+
+                lbProp2.Caption := TUIStateLoader.GetMessage('MacroBuilder.LocalOutput');
+                SetComboItems(cbLocalOutput, [TUIStateLoader.GetMessage('MacroBuilder.LocalMultiline'),
+                    TUIStateLoader.GetMessage('MacroBuilder.LocalSingleLine')]);
+                cbLocalOutput.ItemIndex := Ord(FStep.LocalSingleLine);
+                AddRow(lbProp2, cbLocalOutput);
+            end;
+
             mskSleep, mskKeyDelay:
             begin
                 lbProp1.Caption := TUIStateLoader.GetMessage('MacroBuilder.PropMs');
@@ -360,6 +387,14 @@ begin
         Exit;
 
     case FStep.Kind of
+        mskLocal:
+        begin
+            if cbPropType.ItemIndex >= 0 then
+                FStep.LocalShell := LOCAL_SHELLS[cbPropType.ItemIndex];
+            FStep.Text := mLocalCommand.Text;
+            FStep.LocalSingleLine := cbLocalOutput.ItemIndex = 1;
+        end;
+
         mskKey:
             FStep.Text := Trim(cbProp1.Text);
 
@@ -422,6 +457,11 @@ begin
             FStep.ValueKind := 'DATETIME';
         mskKeyDelay:
             FStep.Num := 100;
+        mskLocal:
+        begin
+            FStep.LocalShell := 'CMD';
+            FStep.LocalSingleLine := True;
+        end;
     end;
 
     LoadStepToProps;
@@ -442,6 +482,9 @@ begin
         Exit;
 
     case FStep.Kind of
+        mskLocal:
+            SavePropsToStep;
+
         mskValue:
         begin
             if cbPropType.ItemIndex >= 0 then
@@ -481,6 +524,10 @@ var
     Ms, Len: Integer;
 begin
     Result := '';
+
+    if (FStep.Kind = mskLocal) and ((Trim(FStep.Text) = '') or
+        (Pos(#0, FStep.Text) > 0) or (Pos(':LOCAL}', UpperCase(FStep.Text)) > 0)) then
+        Exit(TUIStateLoader.GetMessage('MacroBuilder.Error.BadLocalCommand'));
 
     if (FStep.Kind = mskKey) and (not TryParseSendKeyEx(FStep.Text, Key, Modifiers, KeyText)) then
         Exit(TUIStateLoader.GetMessage('MacroBuilder.Error.BadKey', [FStep.Text]));

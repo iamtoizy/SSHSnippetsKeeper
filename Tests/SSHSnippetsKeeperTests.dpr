@@ -1,6 +1,7 @@
 program SSHSnippetsKeeperTests;
 
 {$APPTYPE CONSOLE}
+{$R 'LocalizationMaster.res' '..\Common\LocalizationMaster.rc'}
 
 uses
     System.SysUtils,

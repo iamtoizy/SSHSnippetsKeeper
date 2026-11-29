@@ -35,6 +35,10 @@ type
         [Test]
         procedure ExistingKey_NoIssue;
         [Test]
+        procedure MasterFallback_PrefersSelectedLanguageAndFormatsMissingKey;
+        [Test]
+        procedure MasterFallback_HandlesMissingBranchAndRecordsIssue;
+        [Test]
         procedure BrokenReload_KeepsPreviousSnapshot;
         [Test]
         procedure HelpTexts_MissingKey_ReturnsDefaultsAndRecords;
@@ -172,6 +176,42 @@ begin
 
     Assert.AreEqual('ok', TUIStateLoader.GetMessage('Known.Text'));
     Assert.IsFalse(TUIStateLoader.HasPendingLocalizationIssues);
+end;
+
+procedure TLocalizationDiagnosticsTests.MasterFallback_PrefersSelectedLanguageAndFormatsMissingKey;
+var
+    Text: string;
+    Issues: TArray<TLocalizationIssue>;
+begin
+    TUIStateLoader.LoadLanguageFile(WriteLanguageFile('partial',
+        '{"Messages":{"Macro":{"LocalConfirm":"Selected: %s"}}}'));
+
+    Assert.AreEqual('Selected: CMD', TUIStateLoader.GetMessage('Macro.LocalConfirm', ['CMD']));
+    Assert.IsFalse(TUIStateLoader.HasPendingLocalizationIssues);
+    Text := TUIStateLoader.GetMessage('Macro.LocalConfirmSingle', ['PS']);
+    Assert.IsTrue(Text.Contains('PS'), Text);
+    Assert.IsFalse(Text.StartsWith('['), Text);
+    Assert.IsFalse(Text.Contains('%s'), Text);
+
+    Issues := TUIStateLoader.TakePendingLocalizationIssues;
+    Assert.AreEqual<Integer>(1, Length(Issues));
+    Assert.AreEqual('Macro.LocalConfirmSingle', Issues[0].Key);
+    Assert.AreEqual(Ord(likKeyNotFound), Ord(Issues[0].Kind));
+end;
+
+procedure TLocalizationDiagnosticsTests.MasterFallback_HandlesMissingBranchAndRecordsIssue;
+var
+    Text: string;
+    Issues: TArray<TLocalizationIssue>;
+begin
+    TUIStateLoader.LoadLanguageFile(WriteLanguageFile('base', BASE_JSON));
+
+    Text := TUIStateLoader.GetMessage('Macro.LocalMultilineOutput');
+    Assert.IsTrue(Text.Contains('LOCAL:SINGLE'), Text);
+    Issues := TUIStateLoader.TakePendingLocalizationIssues;
+    Assert.AreEqual<Integer>(1, Length(Issues));
+    Assert.AreEqual('Macro.LocalMultilineOutput', Issues[0].Key);
+    Assert.AreEqual(Ord(likInvalidStructure), Ord(Issues[0].Kind));
 end;
 
 procedure TLocalizationDiagnosticsTests.BrokenReload_KeepsPreviousSnapshot;

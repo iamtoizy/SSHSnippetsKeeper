@@ -103,6 +103,26 @@ object MacroCardEditorForm: TMacroCardEditorForm
       Visible = False
       OnChange = PropChanged
     end
+    object mLocalCommand: TMemo
+      Left = 10
+      Top = 120
+      Width = 420
+      Height = 65
+      ScrollBars = ssVertical
+      TabOrder = 5
+      Visible = False
+      OnChange = PropChanged
+    end
+    object cbLocalOutput: TComboBox
+      Left = 10
+      Top = 214
+      Width = 420
+      Height = 21
+      Style = csDropDownList
+      TabOrder = 6
+      Visible = False
+      OnChange = PropChanged
+    end
     object cbProp1: TComboBox
       Left = 10
       Top = 120

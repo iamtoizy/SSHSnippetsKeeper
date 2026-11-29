@@ -189,6 +189,19 @@ begin
                 Context.UserCanceled := True;
         end;
 
+    Context.OnLocalError :=
+        procedure(Detail: string)
+        begin
+            TThread.Synchronize(nil,
+                procedure
+                begin
+                    if not Application.Terminated then
+                        MessageBox(0, PChar(TUIStateLoader.GetMessage('Macro.LocalError', [Detail])),
+                            PChar(TUIStateLoader.GetMessage('Common.Warning')),
+                            MB_OK or MB_ICONWARNING or MB_TOPMOST);
+                end);
+        end;
+
     // Финальное прерывание: целевое окно закрыто, продолжать некуда (при
     // простой потере фокуса печать встаёт на паузу - см. TWindowHelper).
     // MessageBox показывается в главном потоке: из рабочего он качает чужую

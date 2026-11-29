@@ -47,6 +47,8 @@ type
         [Test]
         procedure Scheme_Ignores_LanguageBraces;
         [Test]
+        procedure Scheme_LocalClosesOnlyAtSentinel;
+        [Test]
         procedure Registry_MatchesEngineKnowledge;
     end;
 
@@ -225,6 +227,20 @@ var
 begin
     for S in NEGATIVES do
         Assert.IsFalse(TRegEx.IsMatch(S, BuildMacroStartExpr), S);
+end;
+
+procedure TMacroSchemeRegexTests.Scheme_LocalClosesOnlyAtSentinel;
+const
+    Text = '{local:PS|1 | ForEach-Object { $_ }:local}{ENTER}';
+var
+    Close: TMatch;
+begin
+    Assert.IsTrue(TRegEx.IsMatch(Text, LOCAL_MACRO_START_EXPR));
+    Assert.IsFalse(TRegEx.IsMatch('{LOCAL:PS|1}', BuildMacroStartExpr));
+    Close := TRegEx.Match(Text, LOCAL_MACRO_END_EXPR);
+    Assert.IsTrue(Close.Success);
+    Assert.AreEqual(':local}', Close.Value);
+    Assert.AreEqual(Pos(':local}', Text), Close.Index);
 end;
 
 procedure TMacroSchemeRegexTests.Registry_MatchesEngineKnowledge;

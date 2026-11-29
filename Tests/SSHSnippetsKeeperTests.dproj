@@ -53,6 +53,9 @@
         <DelphiCompile Include="$(MainSource)">
             <MainSource>True</MainSource>
         </DelphiCompile>
+        <RcCompile Include="..\Common\LocalizationMaster.rc">
+            <Form>LocalizationMaster.res</Form>
+        </RcCompile>
     </ItemGroup>
     <ProjectExtensions>
         <Borland.Personality>Delphi.Personality.12</Borland.Personality>
