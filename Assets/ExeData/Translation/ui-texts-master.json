@@ -1115,7 +1115,8 @@
     "lvCounters": {
       "Columns": {
         "0": "ID сниппета",
-        "1": "Текущее значение"
+        "1": "Имя",
+        "2": "Текущее значение"
       }
     },
     "bCounterReset": {
@@ -1123,6 +1124,9 @@
     },
     "bCounterResetAll": {
       "Caption": "Сбросить все"
+    },
+    "bCounterGoTo": {
+      "Caption": "Перейти к сниппету"
     },
     "tsLocalSync": {
       "Caption": "Markdown-синхронизация"
@@ -1793,6 +1797,9 @@
       "ResetAllHotkeysConfirm": "Сбросить все горячие клавиши к значениям по умолчанию?",
       "CountersResetConfirm": "Сбросить счётчик сниппета №%s?",
       "CountersResetAllConfirm": "Сбросить все счётчики?",
+      "CountersDeletedName": "<удалён>",
+      "CounterNavigateDeleted": "Этот сниппет больше не существует — переход недоступен.",
+      "CounterNavigateNotFound": "Сниппет «%s» (№%s) недоступен в списке сниппетов.",
       "SelectVaultPath": "Выбери папку хранилища",
       "ApplicationsAddPrompt": "Имя исполняемого файла (например, ssh.exe):",
       "ApplicationsRenamePrompt": "Новое имя исполняемого файла:",

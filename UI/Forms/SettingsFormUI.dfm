@@ -712,7 +712,11 @@ object SettingsForm: TSettingsForm
         Columns = <
           item
             Caption = 'ID'
-            Width = 120
+            Width = 100
+          end
+          item
+            Caption = 'Name'
+            Width = 300
           end
           item
             Caption = 'Value'
@@ -723,6 +727,9 @@ object SettingsForm: TSettingsForm
         RowSelect = True
         TabOrder = 0
         ViewStyle = vsReport
+        OnDeletion = lvCountersDeletion
+        OnDblClick = lvCountersDblClick
+        OnKeyDown = lvCountersKeyDown
         OnSelectItem = lvCountersSelectItem
       end
       object pCountersButtons: TPanel
@@ -751,6 +758,16 @@ object SettingsForm: TSettingsForm
           Caption = 'Reset all'
           TabOrder = 1
           OnClick = bCounterResetAllClick
+        end
+        object bCounterGoTo: TButton
+          Left = 275
+          Top = 5
+          Width = 150
+          Height = 25
+          Caption = 'Go to snippet'
+          Enabled = False
+          TabOrder = 2
+          OnClick = bCounterGoToClick
         end
       end
     end

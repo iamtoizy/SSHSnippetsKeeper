@@ -309,6 +309,7 @@ uses
     MainFormUI,
     MacroCardEditorFormUI,
     MacroEngine,
+    MacroInputTypes,
     SecurityScanner,
     SnippetDiffFormUI,
     SynEditKeyCmds,
@@ -2037,7 +2038,9 @@ begin
 
     CardPos := FMacroCards.TokenAtBufferPos(TokenPos);
     if CardPos >= 0 then
-        EditMacroCard(CardPos);
+        EditMacroCard(CardPos)
+    else if mContent.CanFocus then
+        mContent.SetFocus;
 end;
 
 procedure TAddEditSnippetForm.bMacroInsertClick(Sender: TObject);

@@ -362,6 +362,8 @@ type
         procedure EnsureSnippetColumns;
         function GetSelectedSnippetID: Integer;
         procedure SelectSnippetByID(SnippetID: Integer);
+        // Переход из Настройки → Counters: показать сниппет в общем списке
+        procedure RevealSnippetByID(SnippetID: Integer);
         procedure FreeSnippetListData;
         function ExtractSnippetByListItem(Item: TListItem): TSnippetDTO;
         procedure FillUserInterfaceFromSnippet(const Snippet: TSnippetDTO);
@@ -1463,19 +1465,31 @@ begin
 end;
 
 procedure TMainForm.actSettingsExecute(Sender: TObject);
+var
+    NavigateID: Integer;
 begin
+    NavigateID := 0;
     if Assigned(FHotkeyMgr) then
         FHotkeyMgr.StopListening;
     try
-        if TSettingsForm.ExecuteModal(Self, AppContext) = mrOk then
-        begin
-            // Настройки могли затронуть список сниппетов (видимость колонок) -
-            // пересобираем колонки и строки с сохранением выделения
-            ReloadSnippetListKeepingSelection;
+        case TSettingsForm.ExecuteModal(Self, AppContext) of
+            mrOk:
+                begin
+                    // Настройки могли затронуть список сниппетов (видимость колонок) -
+                    // пересобираем колонки и строки с сохранением выделения
+                    ReloadSnippetListKeepingSelection;
 
-            // Deny-набор и шаблоны могли измениться - обновляем панель
-            if Assigned(FDenySetsMenu) then
-                FDenySetsMenu.BuildMenu;
+                    // Deny-набор и шаблоны могли измениться - обновляем панель
+                    if Assigned(FDenySetsMenu) then
+                        FDenySetsMenu.BuildMenu;
+                end;
+            MR_GO_TO_SNIPPET:
+                begin
+                    // Переход сохраняет настройки тем же путём, что и Save
+                    if Assigned(FDenySetsMenu) then
+                        FDenySetsMenu.BuildMenu;
+                    NavigateID := TSettingsForm.LastNavigateSnippetID;
+                end;
         end;
     finally
         // Смена темы в модальных настройках откладывала пере-регистрацию
@@ -1484,6 +1498,9 @@ begin
         TVCLStyleService.FlushPendingRecycle;
         if Assigned(FHotkeyMgr) then FHotkeyMgr.StartListening;
     end;
+
+    if NavigateID > 0 then
+        RevealSnippetByID(NavigateID);
 end;
 
 procedure TMainForm.actTerminalManagerExecute(Sender: TObject);
@@ -3368,6 +3385,58 @@ begin
             lvSnippets.Items[I].MakeVisible(False);
             Break;
         end;
+end;
+
+procedure TMainForm.RevealSnippetByID(SnippetID: Integer);
+var
+    Headers: TDictionary<Integer, TSnippetHeaderDTO>;
+    Header: TSnippetHeaderDTO;
+    IDs: TArray<Integer>;
+begin
+    if (SnippetID <= 0) or (not AppContext.DatabaseManager.IsConnected) then
+        Exit;
+
+    SetLength(IDs, 1);
+    IDs[0] := SnippetID;
+    Headers := nil;
+    try
+        Headers := AppContext.SnippetService.GetSnippetHeadersByIDs(IDs);
+        if (Headers = nil) or (not Headers.TryGetValue(SnippetID, Header)) then
+        begin
+            MessagesHandler.ShowWarning(
+                TUIStateLoader.GetMessage('Settings.CounterNavigateDeleted'));
+            Exit;
+        end;
+    finally
+        Headers.Free;
+    end;
+
+    // Жёсткий фильтр по другому пространству скрывает категорию сниппета
+    if (FFilterUserID > 0) and (FFilterUserID <> Header.UserID) then
+        SetUserFilter(0);
+
+    SetSearchBoxText(''); // без OnChange, чтобы не запускать фоновый поиск
+    FTags.ResetFilterState;
+
+    // Выбор узла дёрнул бы tvCategoriesChange; подавляем его и обновляем
+    // список явно один раз.
+    FIgnoreCategoryChange := True;
+    try
+        if not FCategoryTree.SelectCategoryByID(Header.CategoryID) then
+        begin
+            MessagesHandler.ShowWarning(
+                TUIStateLoader.GetMessage('Settings.CounterNavigateNotFound',
+                    [Header.Title, IntToStr(SnippetID)]));
+            Exit;
+        end;
+        FCategoryTree.SaveSelection;
+    finally
+        FIgnoreCategoryChange := False;
+    end;
+
+    RefreshCurrentSnippetList;
+    SelectSnippetByID(SnippetID);
+    UpdateMenuState;
 end;
 
 procedure TMainForm.lvSnippetsInfoTip(Sender: TObject; Item: TListItem; var InfoTip: string);

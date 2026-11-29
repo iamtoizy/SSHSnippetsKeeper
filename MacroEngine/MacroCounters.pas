@@ -52,6 +52,9 @@ type
         function NextValue(ASnippetID: Integer; const AParams: TCounterParams): Int64;
         procedure Reset(ASnippetID: Integer);
         procedure ResetAll;
+        // Удаляет счётчики по списку ID за одну запись файла.
+        // Отсутствующие ID игнорируются, лишний раз диск не трогаем.
+        procedure RemoveIDs(const ASnippetIDs: TArray<Integer>);
         function Snapshot: TArray<TCounterEntry>;
         property FilePath: string read FFilePath;
     end;
@@ -390,6 +393,28 @@ begin
         EnsureLoaded;
         FValues.Clear;
         SaveLocked;
+    finally
+        TMonitor.Exit(FLock);
+    end;
+end;
+
+procedure TMacroCounterStore.RemoveIDs(const ASnippetIDs: TArray<Integer>);
+var
+    ID: Integer;
+    Changed: Boolean;
+begin
+    TMonitor.Enter(FLock);
+    try
+        EnsureLoaded;
+        Changed := False;
+        for ID in ASnippetIDs do
+            if FValues.ContainsKey(ID) then
+            begin
+                FValues.Remove(ID);
+                Changed := True;
+            end;
+        if Changed then
+            SaveLocked;
     finally
         TMonitor.Exit(FLock);
     end;

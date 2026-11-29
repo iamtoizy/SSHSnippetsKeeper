@@ -198,6 +198,7 @@
         <DCCReference Include="UI\Helpers\UI.ListViewColumnSizing.pas"/>
         <DCCReference Include="UI\Helpers\UI.Helpers.pas"/>
         <DCCReference Include="UI\Helpers\UI.TreeViewSearchHelper.pas"/>
+        <DCCReference Include="UI\UI.CounterRows.pas"/>
         <DCCReference Include="UI\ViewModels\SnippetViewData.pas"/>
         <DCCReference Include="UI\ViewModels\PresetData.pas"/>
         <DCCReference Include="MacroEngine\MacroActions.pas"/>

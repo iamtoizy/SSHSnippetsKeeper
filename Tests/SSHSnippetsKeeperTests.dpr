@@ -30,6 +30,7 @@ uses
     Tests.MultiSelect in 'Tests.MultiSelect.pas',
     Tests.SnippetDuplicate in 'Tests.SnippetDuplicate.pas',
     Tests.SnippetLastRun in 'Tests.SnippetLastRun.pas',
+    Tests.SnippetHeaders in 'Tests.SnippetHeaders.pas',
     Tests.AutoBackup in 'Tests.AutoBackup.pas',
     Tests.SecurityReport in 'Tests.SecurityReport.pas',
     Tests.SecurityScanDelta in 'Tests.SecurityScanDelta.pas',
@@ -89,6 +90,8 @@ begin
         TDUnitX.RegisterTestFixture(TMultiSelectTests);
         TDUnitX.RegisterTestFixture(TSnippetDuplicateTests);
         TDUnitX.RegisterTestFixture(TSnippetLastRunTests);
+        TDUnitX.RegisterTestFixture(TSnippetHeadersTests);
+        TDUnitX.RegisterTestFixture(TCounterRowsTests);
         TDUnitX.RegisterTestFixture(TAutoBackupTests);
         TDUnitX.RegisterTestFixture(TSecurityReportTests);
         TDUnitX.RegisterTestFixture(TSecurityScannerEntropyTests);

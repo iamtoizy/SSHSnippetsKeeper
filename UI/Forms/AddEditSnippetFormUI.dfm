@@ -200,6 +200,7 @@ object AddEditSnippetForm: TAddEditSnippetForm
       Align = alTop
       BevelOuter = bvNone
       TabOrder = 0
+      ExplicitWidth = 423
       object spTopLeft: TSplitter
         Left = 240
         Top = 0
@@ -346,6 +347,16 @@ object AddEditSnippetForm: TAddEditSnippetForm
           TabOrder = 1
           Visible = False
           ExplicitHeight = 143
+          object pAIStatus: TLabel
+            Left = 0
+            Top = 245
+            Width = 3
+            Height = 15
+            Align = alBottom
+            Alignment = taCenter
+            Caption = ' '
+            Visible = False
+          end
           object pAIQuick: TPanel
             Left = 0
             Top = 0
@@ -393,18 +404,6 @@ object AddEditSnippetForm: TAddEditSnippetForm
               OnClick = bAICancelClick
             end
           end
-          object pAIStatus: TLabel
-            Left = 0
-            Top = 245
-            Width = 521
-            Height = 13
-            Align = alBottom
-            Alignment = taCenter
-            Caption = ' '
-            Visible = False
-            ExplicitTop = 113
-            ExplicitWidth = 3
-          end
           object pbLoading: TProgressBar
             Left = 0
             Top = 258
@@ -414,7 +413,7 @@ object AddEditSnippetForm: TAddEditSnippetForm
             DoubleBuffered = False
             ParentDoubleBuffered = False
             Style = pbstMarquee
-            TabOrder = 3
+            TabOrder = 2
             ExplicitTop = 126
           end
           object mAIPrompt: TSynEdit
@@ -424,7 +423,7 @@ object AddEditSnippetForm: TAddEditSnippetForm
             Height = 245
             Cursor = crDefault
             Align = alClient
-            CaseSensitive = False
+            CaseSensitive = True
             ParentFont = True
             ParentShowHint = False
             ShowHint = False
@@ -432,13 +431,13 @@ object AddEditSnippetForm: TAddEditSnippetForm
             TextHint = #1042#1074#1077#1076#1080' '#1079#1072#1087#1088#1086#1089' '#1082' '#1048#1048
             OnKeyDown = mAIPromptKeyDown
             UseCodeFolding = False
-            Gutter.Visible = False
             Gutter.Font.Charset = DEFAULT_CHARSET
             Gutter.Font.Color = clWindowText
             Gutter.Font.Height = -11
             Gutter.Font.Name = 'Consolas'
             Gutter.Font.Style = []
             Gutter.Font.Quality = fqClearTypeNatural
+            Gutter.Visible = False
             Gutter.Bands = <
               item
                 Kind = gbkMarks

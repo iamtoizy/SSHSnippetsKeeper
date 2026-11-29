@@ -67,6 +67,9 @@ type
         function IsDescendant(Parent, Node: TTreeNode): Boolean;
         function GetWorkspaceUserID(Node: TTreeNode): Integer;
         function GetSelectedCategoryUserID: Integer;
+        // Выбрать узел обычной категории по ID (для перехода из настроек).
+        // False = категория не найдена в текущем дереве (например, отфильтрована).
+        function SelectCategoryByID(CategoryID: Integer): Boolean;
 
         procedure AddCategory;
         procedure DeleteCategory;
@@ -193,6 +196,29 @@ end;
 function TCategoryTreeController.GetSelectedCategoryUserID: Integer;
 begin
     Result := GetWorkspaceUserID(FTree.Selected);
+end;
+
+function TCategoryTreeController.SelectCategoryByID(CategoryID: Integer): Boolean;
+var
+    Node: TTreeNode;
+begin
+    Result := False;
+    if CategoryID <= 0 then
+        Exit;
+
+    Node := FTree.Items.GetFirstNode;
+    while Node <> nil do
+    begin
+        // У виртуальных категорий Data отрицательный, у workspace - nil:
+        // нас интересует только реальная категория с положительным ID.
+        if (Node.Data <> nil) and (Integer(IntPtr(Node.Data)) = CategoryID) then
+        begin
+            Node.MakeVisible;
+            Node.Selected := True;
+            Exit(True);
+        end;
+        Node := Node.GetNext;
+    end;
 end;
 
 procedure TCategoryTreeController.AddCategory;

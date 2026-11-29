@@ -35,6 +35,8 @@ const
 function IsKnownMacroName(const AName: string): Boolean;
 function StripMacroSyntax(const AText: string): string;
 function BuildMacroStartExpr: string;
+// True: в тексте есть распознанный макрос {COUNTER} (не просто подстрока)
+function TextHasCounterMacro(const AText: string): Boolean;
 
 type
     TMacroToken = record
@@ -71,6 +73,9 @@ type
         destructor Destroy; override;
 
         function GetTokens(const Text: string): TArray<TMacroToken>;
+        // Проверка через тот же парсер, что и запуск: экранированные и
+        // неизвестные скобки за счётчик не считаются
+        function HasCounter(const Text: string): Boolean;
         function ValidateCommands(const Text: string): TArray<string>;
         // True: последнее печатаемое действие фрагмента - Enter
         function EndsTypingWithEnter(const Text: string): Boolean;
@@ -664,6 +669,30 @@ begin
         end;
     finally
         TMonitor.Exit(FCacheLock);
+    end;
+end;
+
+function TMacroEngine.HasCounter(const Text: string): Boolean;
+var
+    Tokens: TArray<TMacroToken>;
+    Token: TMacroToken;
+begin
+    Tokens := GetTokens(Text);
+    for Token in Tokens do
+        if (Token.Kind = tkValue) and SameText(Token.Text, 'COUNTER') then
+            Exit(True);
+    Result := False;
+end;
+
+function TextHasCounterMacro(const AText: string): Boolean;
+var
+    Engine: TMacroEngine;
+begin
+    Engine := TMacroEngine.Create;
+    try
+        Result := Engine.HasCounter(AText);
+    finally
+        Engine.Free;
     end;
 end;
 

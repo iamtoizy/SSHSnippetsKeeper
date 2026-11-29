@@ -84,6 +84,9 @@ Assets/ExeData/*.bak
 .idea/
 settings.json
 
+# Локальные настройки и навыки OpenCode - НЕ коммитим
+.opencode/
+
 # Дистрибутив Python 3.13 для встраивания - пользователь скачивает сам
 Assets/ExeData/Python/
 

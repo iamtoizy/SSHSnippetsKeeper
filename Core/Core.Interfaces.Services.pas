@@ -27,6 +27,10 @@ type
         // Дублирование сниппета: полная копия с новым ID, свежим временем и суффиксом в заголовке
         function DuplicateSnippet(SnippetID: Integer): Integer;
         function GetSnippetByID(SnippetID: Integer): TSnippetDTO;
+        // Шапки сниппетов пачкой по ID: заголовок/категория/владелец без содержимого
+        function GetSnippetHeadersByIDs(const SnippetIDs: TArray<Integer>): TDictionary<Integer, TSnippetHeaderDTO>;
+        // Содержимое пачкой по ID: проверка макроса COUNTER перед показом счётчика
+        function GetSnippetContentsByIDs(const SnippetIDs: TArray<Integer>): TDictionary<Integer, string>;
         function GetAllSnippets(UserID: Integer = 0): TArray<TSnippetDTO>;
         function GetSnippetsByCategory(CategoryID, UserID: Integer): TArray<TSnippetDTO>;
         function GetSnippetsByTag(TagID: Integer): TArray<TSnippetDTO>;

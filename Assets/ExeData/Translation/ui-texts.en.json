@@ -1115,7 +1115,8 @@
     "lvCounters": {
       "Columns": {
         "0": "Snippet ID",
-        "1": "Current value"
+        "1": "Name",
+        "2": "Current value"
       }
     },
     "bCounterReset": {
@@ -1123,6 +1124,9 @@
     },
     "bCounterResetAll": {
       "Caption": "Reset all"
+    },
+    "bCounterGoTo": {
+      "Caption": "Go to snippet"
     },
     "tsLocalSync": {
       "Caption": "Markdown Sync"
@@ -1793,6 +1797,9 @@
       "ResetAllHotkeysConfirm": "Reset all hotkeys to their default values?",
       "CountersResetConfirm": "Reset the counter for snippet #%s?",
       "CountersResetAllConfirm": "Reset all counters?",
+      "CountersDeletedName": "<deleted>",
+      "CounterNavigateDeleted": "This snippet no longer exists; there is nowhere to navigate.",
+      "CounterNavigateNotFound": "Snippet \"%s\" (#%s) is not available in the snippet list.",
       "SelectVaultPath": "Select vault folder",
       "ApplicationsAddPrompt": "Application executable file name (e.g., ssh.exe):",
       "ApplicationsRenamePrompt": "New application executable file name:",

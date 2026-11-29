@@ -40,6 +40,8 @@ type
 
         // Методы для UI
         function GetSnippetByID(SnippetID: Integer): TSnippetDTO;
+        function GetSnippetHeadersByIDs(const SnippetIDs: TArray<Integer>): TDictionary<Integer, TSnippetHeaderDTO>;
+        function GetSnippetContentsByIDs(const SnippetIDs: TArray<Integer>): TDictionary<Integer, string>;
         function GetAllSnippets(UserID: Integer = 0): TArray<TSnippetDTO>;
         function GetSnippetsByCategory(CategoryID, UserID: Integer): TArray<TSnippetDTO>;
         function GetSnippetsByTag(TagID: Integer): TArray<TSnippetDTO>;
@@ -64,10 +66,38 @@ type
 implementation
 
 uses
+    Common.Helpers,
     Common.Localization,
     Common.QueryLanguage,
+    MacroCounters,
+    MacroEngine,
     System.DateUtils
     ;
+
+// Счётчик хранится отдельно от сниппета. Если макрос убрали или сниппет
+// удалили, запись в appstate.json становится мусором: она попадает во вкладку
+// Counters, хотя запустить её уже нельзя. Ошибка хранилища не отменяет
+// успешно сохранённую в БД запись - только пишется в лог.
+procedure RemoveSnippetCounter(SnippetID: Integer);
+begin
+    try
+        Counters.RemoveIDs([SnippetID]);
+    except
+        on E: Exception do
+            LogException('TSnippetService.RemoveSnippetCounter', E);
+    end;
+end;
+
+procedure SyncCounterWithContent(SnippetID: Integer; const Content: string);
+begin
+    try
+        if not TextHasCounterMacro(Content) then
+            Counters.RemoveIDs([SnippetID]);
+    except
+        on E: Exception do
+            LogException('TSnippetService.SyncCounterWithContent', E);
+    end;
+end;
 
 { TSnippetService }
 
@@ -135,6 +165,7 @@ begin
         );
 
     FSnippetRepo.UpdateWithTags(Snippet, TagIDs);
+    SyncCounterWithContent(Snippet.ID, Snippet.Content);
 end;
 
 procedure TSnippetService.MoveSnippet(SnippetID, NewCategoryID: Integer);
@@ -179,6 +210,7 @@ begin
         TUIStateLoader.GetMessage('Snippet.InvalidIdError')
     );
     FSnippetRepo.Delete(SnippetID);
+    RemoveSnippetCounter(SnippetID);
 end;
 
 function TSnippetService.DuplicateSnippet(SnippetID: Integer): Integer;
@@ -287,6 +319,16 @@ end;
 procedure TSnippetService.RecordRun(SnippetID, UserID: Integer);
 begin
     FSnippetRepo.RecordRun(SnippetID, UserID);
+end;
+
+function TSnippetService.GetSnippetHeadersByIDs(const SnippetIDs: TArray<Integer>): TDictionary<Integer, TSnippetHeaderDTO>;
+begin
+    Result := FSnippetRepo.GetSnippetHeadersByIDs(SnippetIDs);
+end;
+
+function TSnippetService.GetSnippetContentsByIDs(const SnippetIDs: TArray<Integer>): TDictionary<Integer, string>;
+begin
+    Result := FSnippetRepo.GetSnippetContentsByIDs(SnippetIDs);
 end;
 
 function TSnippetService.GetLastRunBatch(const SnippetIDs: TArray<Integer>): TDictionary<Integer, Int64>;

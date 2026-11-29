@@ -24,6 +24,16 @@ type
         LanguageLocked: Boolean; // True = язык выбран вручную, автодетект его не меняет
     end;
 
+    // Компактная шапка сниппета для массовых lookup по ID (вкладка Counters,
+    // навигация из настроек): без содержимого и комментариев, чтобы не тащить
+    // большие строки из БД ради одного заголовка
+    TSnippetHeaderDTO = record
+        ID: Integer;
+        UserID: Integer;
+        Title: string;
+        CategoryID: Integer;
+    end;
+
     TSnippetVersionDTO = record
         ID: Integer;
         SnippetID: Integer;

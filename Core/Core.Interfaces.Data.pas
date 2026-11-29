@@ -44,6 +44,10 @@ type
         // Перенос сниппета в другое пространство: user_id + category_id + миграция избранного
         procedure MoveToWorkspace(SnippetID, NewUserID, NewCategoryID: Integer);
         function GetById(SnippetID: Integer): TSnippetDTO;
+        // Шапки сниппетов пачкой по ID: заголовок/категория/владелец без содержимого
+        function GetSnippetHeadersByIDs(const SnippetIDs: TArray<Integer>): TDictionary<Integer, TSnippetHeaderDTO>;
+        // Содержимое пачкой по ID: нужно для проверки наличия макроса COUNTER
+        function GetSnippetContentsByIDs(const SnippetIDs: TArray<Integer>): TDictionary<Integer, string>;
         function GetAll(UserID: Integer = 0): TArray<TSnippetDTO>;
         function GetSnippetByCategory(const CategoryID, UserID: Integer): TArray<TSnippetDTO>;
         function GetSnippetsByTag(const TagID: Integer): TArray<TSnippetDTO>;

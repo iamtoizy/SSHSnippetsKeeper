@@ -4,6 +4,7 @@ interface
 
 uses
     BaseFormUI,
+    Core.Entities.Snippet,
     Core.Interfaces.App,
     Core.Interfaces.Services,
     Core.Interfaces.Settings,
@@ -12,6 +13,7 @@ uses
     System.Generics.Collections,
     System.SysUtils,
     System.Variants,
+    UI.CounterRows,
     UI.ListViewColumnSizing,
     Vcl.ComCtrls,
     Vcl.Controls,
@@ -27,9 +29,21 @@ uses
     Winapi.Windows
     ;
 
+const
+    // Кастомный результат «показать сниппет из вкладки Counters».
+    // Обычные mrOk/mrCancel/ChangeLog обрабатываются как раньше.
+    MR_GO_TO_SNIPPET = 101; // mrCustom + 1
+
 type
     THotkeyViewData = class
         ActionID: string;
+    end;
+
+    // Данные строки lvCounters. Храним ID в Data, чтобы не парсить Caption
+    // и не ломать работу после добавления колонки с именем.
+    TCounterRowData = class
+        ID: Integer;
+        HasSnippet: Boolean;
     end;
 
     TSettingsForm = class(TBaseForm)
@@ -115,6 +129,7 @@ type
         pCountersButtons: TPanel;
         bCounterReset: TButton;
         bCounterResetAll: TButton;
+        bCounterGoTo: TButton;
 
         procedure bSaveClick(Sender: TObject);
         procedure bCancelClick(Sender: TObject);
@@ -139,8 +154,12 @@ type
         procedure lvApplicationsDblClick(Sender: TObject);
         procedure cbVCLStyleChange(Sender: TObject);
         procedure lvCountersSelectItem(Sender: TObject; Item: TListItem; Selected: Boolean);
+        procedure lvCountersDeletion(Sender: TObject; Item: TListItem);
+        procedure lvCountersDblClick(Sender: TObject);
+        procedure lvCountersKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
         procedure bCounterResetClick(Sender: TObject);
         procedure bCounterResetAllClick(Sender: TObject);
+        procedure bCounterGoToClick(Sender: TObject);
         procedure bBackupCreateNowClick(Sender: TObject);
         procedure bCompletionManagerClick(Sender: TObject);
         procedure bDbApplyClick(Sender: TObject);
@@ -170,10 +189,21 @@ type
         FBackupBusy: Boolean;
         FDbBusy: Boolean;
         FPendingRememberKey: Boolean;
+        FCounterHeaders: TDictionary<Integer, TSnippetHeaderDTO>;
+        // Настройки открываются заново при каждом ExecuteModal: состояние
+        // вкладки Counters живёт между экземплярами формы, чтобы «обратно»
+        // возвращало пользователя туда, откуда он ушёл.
+        class var FLastActiveTabIndex: Integer;
+        class var FLastCounterID: Integer;
+        // Результат живёт после освобождения формы (ExecuteModal её.destroy).
+        class var FNavigateToSnippetID: Integer;
         procedure LoadSettingsToUI;
         procedure PopulateHotkeysList(const FilterText: string = '');
         procedure PopulateApplicationsList;
         procedure PopulateCountersList;
+        procedure SelectCounterByID(SnippetID: Integer);
+        procedure RememberCountersState;
+        procedure GoToSelectedSnippet;
         procedure FillBackupIntervalCombo;
         procedure FillDbModeCombo;
         procedure LoadDbSecurityToUI;
@@ -209,6 +239,7 @@ type
     public
         constructor Create(AOwner: TComponent); override;
         destructor Destroy; override;
+        class property LastNavigateSnippetID: Integer read FNavigateToSnippetID;
     end;
 
 implementation
@@ -254,10 +285,12 @@ begin
     FAppProfiles := TDictionary<string, TAllowedApplicationsItem>.Create;
     FHotkeysFitter := TListViewColumnFitter.Create(Self, lvHotkeys);
     FApplicationsFitter := TListViewColumnFitter.Create(Self, lvApplications);
+    FCounterHeaders := TDictionary<Integer, TSnippetHeaderDTO>.Create;
 end;
 
 destructor TSettingsForm.Destroy;
 begin
+    FCounterHeaders.Free;
     FHotkeyData.Free;
     FLocalActions.Free;
     FAppProfiles.Free;
@@ -518,38 +551,188 @@ end;
 procedure TSettingsForm.PopulateCountersList;
 var
     Entries: TArray<TCounterEntry>;
-    Entry: TCounterEntry;
+    Rows: TArray<TCounterRow>;
+    Row: TCounterRow;
+    IDs, InvalidIDs: TArray<Integer>;
+    NewHeaders: TDictionary<Integer, TSnippetHeaderDTO>;
+    NewContents: TDictionary<Integer, string>;
+    ValidationOK: Boolean;
     Item: TListItem;
+    Data: TCounterRowData;
+    I: Integer;
 begin
-    lvCounters.Items.BeginUpdate;
-    try
-        lvCounters.Items.Clear;
-        Entries := Counters.Snapshot;
-        for Entry in Entries do
-        begin
-            Item := lvCounters.Items.Add;
-            Item.Caption := IntToStr(Entry.SnippetID);
-            Item.SubItems.Add(IntToStr(Entry.Current));
+    Entries := Counters.Snapshot;
+    SetLength(IDs, Length(Entries));
+    for I := 0 to High(Entries) do
+        IDs[I] := Entries[I].SnippetID;
+
+    // Два батчевых запроса на весь список, а не GetSnippetByID на каждую строку.
+    // При ошибке БД не чистим хранилище: иначе можно удалить живые счётчики.
+    NewHeaders := nil;
+    NewContents := nil;
+    ValidationOK := Length(IDs) = 0;
+    if Length(IDs) > 0 then
+    begin
+        try
+            NewHeaders := AppContext.SnippetService.GetSnippetHeadersByIDs(IDs);
+            NewContents := AppContext.SnippetService.GetSnippetContentsByIDs(IDs);
+            ValidationOK := True;
+        except
+            on E: Exception do
+            begin
+                LogException('TSettingsForm.PopulateCountersList', E);
+                FreeAndNil(NewHeaders);
+                FreeAndNil(NewContents);
+                ValidationOK := False;
+            end;
         end;
-    finally
-        lvCounters.Items.EndUpdate;
     end;
-    bCounterReset.Enabled := lvCounters.Selected <> nil;
-    bCounterResetAll.Enabled := lvCounters.Items.Count > 0;
+
+    try
+        FCounterHeaders.Free;
+        FCounterHeaders := NewHeaders;
+        if FCounterHeaders = nil then
+            FCounterHeaders := TDictionary<Integer, TSnippetHeaderDTO>.Create;
+
+        SetLength(InvalidIDs, 0);
+        if ValidationOK then
+        begin
+            Rows := BuildValidCounterRows(Entries, FCounterHeaders, NewContents, InvalidIDs);
+            if Length(InvalidIDs) > 0 then
+                Counters.RemoveIDs(InvalidIDs);
+        end
+        else
+            Rows := BuildCounterRows(Entries, FCounterHeaders);
+
+        lvCounters.Items.BeginUpdate;
+        try
+            lvCounters.Items.Clear;
+            for Row in Rows do
+            begin
+                Item := lvCounters.Items.Add;
+                Item.Caption := IntToStr(Row.SnippetID);
+                if Row.HasSnippet then
+                    Item.SubItems.Add(Row.Title)
+                else
+                    Item.SubItems.Add(TUIStateLoader.GetMessage('Settings.CountersDeletedName'));
+                Item.SubItems.Add(IntToStr(Row.Current));
+
+                Data := TCounterRowData.Create;
+                Data.ID := Row.SnippetID;
+                Data.HasSnippet := Row.HasSnippet;
+                Item.Data := Data;
+            end;
+        finally
+            lvCounters.Items.EndUpdate;
+        end;
+
+        bCounterReset.Enabled := lvCounters.Selected <> nil;
+        bCounterResetAll.Enabled := lvCounters.Items.Count > 0;
+        bCounterGoTo.Enabled := (lvCounters.Selected <> nil) and
+            Assigned(lvCounters.Selected.Data) and
+            TCounterRowData(lvCounters.Selected.Data).HasSnippet;
+    finally
+        NewContents.Free;
+    end;
+end;
+
+procedure TSettingsForm.SelectCounterByID(SnippetID: Integer);
+var
+    I: Integer;
+    Data: TCounterRowData;
+begin
+    if SnippetID <= 0 then
+        Exit;
+
+    for I := 0 to lvCounters.Items.Count - 1 do
+    begin
+        Data := TCounterRowData(lvCounters.Items[I].Data);
+        if Assigned(Data) and (Data.ID = SnippetID) then
+        begin
+            lvCounters.Selected := lvCounters.Items[I];
+            lvCounters.ItemFocused := lvCounters.Items[I];
+            lvCounters.Items[I].MakeVisible(False);
+            Exit;
+        end;
+    end;
+end;
+
+procedure TSettingsForm.RememberCountersState;
+var
+    Data: TCounterRowData;
+begin
+    FLastActiveTabIndex := pcSettings.ActivePageIndex;
+    FLastCounterID := 0;
+    if (lvCounters.Selected <> nil) and Assigned(lvCounters.Selected.Data) then
+    begin
+        Data := TCounterRowData(lvCounters.Selected.Data);
+        if Data.ID > 0 then
+            FLastCounterID := Data.ID;
+    end;
+end;
+
+procedure TSettingsForm.GoToSelectedSnippet;
+var
+    Data: TCounterRowData;
+begin
+    if (lvCounters.Selected = nil) or not Assigned(lvCounters.Selected.Data) then
+        Exit;
+
+    Data := TCounterRowData(lvCounters.Selected.Data);
+    if not Data.HasSnippet then
+    begin
+        MessagesHandler.ShowWarning(
+            TUIStateLoader.GetMessage('Settings.CounterNavigateDeleted'));
+        Exit;
+    end;
+
+    // Переход не должен терять правки из других вкладок: сохраняем тем же
+    // путём, что и кнопка Save, и только после успеха меняем результат.
+    bSaveClick(Self);
+    if ModalResult <> mrOk then
+        Exit;
+
+    FNavigateToSnippetID := Data.ID;
+    ModalResult := MR_GO_TO_SNIPPET;
 end;
 
 procedure TSettingsForm.lvCountersSelectItem(Sender: TObject; Item: TListItem; Selected: Boolean);
 begin
     bCounterReset.Enabled := Selected;
+    bCounterGoTo.Enabled := Selected and Assigned(Item) and Assigned(Item.Data) and
+        TCounterRowData(Item.Data).HasSnippet;
+end;
+
+procedure TSettingsForm.lvCountersDeletion(Sender: TObject; Item: TListItem);
+begin
+    if Assigned(Item.Data) then
+    begin
+        TCounterRowData(Item.Data).Free;
+        Item.Data := nil;
+    end;
+end;
+
+procedure TSettingsForm.lvCountersDblClick(Sender: TObject);
+begin
+    GoToSelectedSnippet;
+end;
+
+procedure TSettingsForm.lvCountersKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+    if Key = VK_RETURN then
+    begin
+        Key := 0;
+        GoToSelectedSnippet;
+    end;
 end;
 
 procedure TSettingsForm.bCounterResetClick(Sender: TObject);
 var
     ID: Integer;
 begin
-    if lvCounters.Selected = nil then
+    if (lvCounters.Selected = nil) or not Assigned(lvCounters.Selected.Data) then
         Exit;
-    ID := StrToIntDef(lvCounters.Selected.Caption, 0);
+    ID := TCounterRowData(lvCounters.Selected.Data).ID;
 
     if not MessagesHandler.AskConfirmation(
         TUIStateLoader.GetMessage('Settings.CountersResetConfirm', [lvCounters.Selected.Caption]),
@@ -569,6 +752,11 @@ begin
 
     Counters.ResetAll;
     PopulateCountersList;
+end;
+
+procedure TSettingsForm.bCounterGoToClick(Sender: TObject);
+begin
+    GoToSelectedSnippet;
 end;
 
 // =============================================================================
@@ -2156,13 +2344,22 @@ begin
     if FFirstShowDone then
         Exit;
 
-    pcSettings.ActivePage := tsHotkeys;
+    // Возврат из сниппета: открываем не Hotkeys, а ту вкладку, на которой
+    // пользователь ушёл, и восстанавливаем выделенный счётчик.
+    if (FLastActiveTabIndex >= 0) and (FLastActiveTabIndex < pcSettings.PageCount) then
+        pcSettings.ActivePageIndex := FLastActiveTabIndex
+    else
+        pcSettings.ActivePage := tsHotkeys;
+    SelectCounterByID(FLastCounterID);
+
     CaptureSnapshot;
     FFirstShowDone := True;
 end;
 
 procedure TSettingsForm.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
 begin
+    RememberCountersState;
+
     // Фоновое копирование ещё идёт: Synchronize должен попасть в живую форму
     if FBackupBusy or FDbBusy then
     begin

@@ -23,6 +23,8 @@ type
         procedure Update(const Snippet: TSnippetDTO);
         procedure Delete(ID: Integer);
         function GetById(ID: Integer): TSnippetDTO;
+        function GetSnippetHeadersByIDs(const SnippetIDs: TArray<Integer>): TDictionary<Integer, TSnippetHeaderDTO>;
+        function GetSnippetContentsByIDs(const SnippetIDs: TArray<Integer>): TDictionary<Integer, string>;
         function GetAll(UserID: Integer = 0): TArray<TSnippetDTO>;
         function GetSnippetByCategory(const CategoryID, UserID: Integer): TArray<TSnippetDTO>;
         procedure RecordRun(SnippetID: Integer; UserID: Integer);
@@ -227,6 +229,138 @@ begin
     if Length(Arr) > 0 then
         Exit(Arr[0]);
     Result := Default(TSnippetDTO);
+end;
+
+function TSnippetRepository.GetSnippetHeadersByIDs(const SnippetIDs: TArray<Integer>): TDictionary<Integer, TSnippetHeaderDTO>;
+const
+    MAX_PARAMS = 900; // Защита от лимита SQLite
+var
+    Query: TFDQuery;
+    Map: TDictionary<Integer, TSnippetHeaderDTO>;
+    i, ChunkStart, ChunkEnd, ChunkLen: Integer;
+    ParamName: string;
+    SQL: TStringBuilder;
+    Header: TSnippetHeaderDTO;
+begin
+    Result := nil;
+
+    if Length(SnippetIDs) = 0 then
+        Exit;
+
+    Map := TDictionary<Integer, TSnippetHeaderDTO>.Create;
+    try
+        ChunkStart := 0;
+        while ChunkStart < Length(SnippetIDs) do
+        begin
+            ChunkEnd := ChunkStart + MAX_PARAMS;
+            if ChunkEnd > Length(SnippetIDs) then
+                ChunkEnd := Length(SnippetIDs);
+            ChunkLen := ChunkEnd - ChunkStart;
+
+            Query := CreateQuery;
+            SQL := TStringBuilder.Create;
+            try
+                SQL.Append('SELECT id, user_id, title, category_id FROM snippets WHERE id IN (');
+                for i := 0 to ChunkLen - 1 do
+                begin
+                    ParamName := 'id' + i.ToString;
+                    SQL.Append(':' + ParamName);
+                    if i < ChunkLen - 1 then
+                        SQL.Append(',');
+                end;
+                SQL.Append(')');
+
+                Query.SQL.Text := SQL.ToString;
+                for i := 0 to ChunkLen - 1 do
+                    Query.ParamByName('id' + i.ToString).AsInteger := SnippetIDs[ChunkStart + i];
+
+                Query.Open;
+                while not Query.Eof do
+                begin
+                    Header.ID := Query.FieldByName('id').AsInteger;
+                    Header.UserID := Query.FieldByName('user_id').AsInteger;
+                    Header.Title := Query.FieldByName('title').AsString;
+                    Header.CategoryID := Query.FieldByName('category_id').AsInteger;
+                    Map.AddOrSetValue(Header.ID, Header);
+                    Query.Next;
+                end;
+            finally
+                SQL.Free;
+                Query.Free;
+            end;
+
+            ChunkStart := ChunkEnd;
+        end;
+
+        Result := Map;
+    except
+        Map.Free;
+        raise;
+    end;
+end;
+
+function TSnippetRepository.GetSnippetContentsByIDs(const SnippetIDs: TArray<Integer>): TDictionary<Integer, string>;
+const
+    MAX_PARAMS = 900; // Защита от лимита SQLite
+var
+    Query: TFDQuery;
+    Map: TDictionary<Integer, string>;
+    i, ChunkStart, ChunkEnd, ChunkLen: Integer;
+    ParamName: string;
+    SQL: TStringBuilder;
+begin
+    Result := nil;
+
+    if Length(SnippetIDs) = 0 then
+        Exit;
+
+    Map := TDictionary<Integer, string>.Create;
+    try
+        ChunkStart := 0;
+        while ChunkStart < Length(SnippetIDs) do
+        begin
+            ChunkEnd := ChunkStart + MAX_PARAMS;
+            if ChunkEnd > Length(SnippetIDs) then
+                ChunkEnd := Length(SnippetIDs);
+            ChunkLen := ChunkEnd - ChunkStart;
+
+            Query := CreateQuery;
+            SQL := TStringBuilder.Create;
+            try
+                SQL.Append('SELECT id, content FROM snippets WHERE id IN (');
+                for i := 0 to ChunkLen - 1 do
+                begin
+                    ParamName := 'id' + i.ToString;
+                    SQL.Append(':' + ParamName);
+                    if i < ChunkLen - 1 then
+                        SQL.Append(',');
+                end;
+                SQL.Append(')');
+
+                Query.SQL.Text := SQL.ToString;
+                for i := 0 to ChunkLen - 1 do
+                    Query.ParamByName('id' + i.ToString).AsInteger := SnippetIDs[ChunkStart + i];
+
+                Query.Open;
+                while not Query.Eof do
+                begin
+                    Map.AddOrSetValue(Query.FieldByName('id').AsInteger,
+                        Query.FieldByName('content').AsString);
+                    Query.Next;
+                end;
+            finally
+                SQL.Free;
+                Query.Free;
+            end;
+
+            ChunkStart := ChunkEnd;
+        end;
+
+        Result := Map;
+    except
+        Map.Free;
+        raise;
+    end;
 end;
 
 function TSnippetRepository.GetSnippetsByTag(const TagID: Integer): TArray<TSnippetDTO>;
