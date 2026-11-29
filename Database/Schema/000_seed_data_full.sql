@@ -93,7 +93,7 @@ INSERT INTO tags(id, name) VALUES
 (37, 'cleanup'),    (38, 'automation'),(39, 'config'),     (40, 'troubleshoot'),
 (41, 'macros');
 
--- SNIPPETS (103 записи с явным указанием is_security_ignored)
+-- SNIPPETS (107 записей с явным указанием is_security_ignored)
 INSERT INTO snippets(id, user_id, category_id, title, content, comment, is_security_ignored) VALUES
 -- Local User (1) - категории 1-9
 (1,  1, 4,  'Очистка логов',           'find /var/log -type f -name "*.log" -delete',              'Использовать осторожно! Сначала проверить через find ... -print', 1),
@@ -287,6 +287,20 @@ date -d "{INPUT [DATETIME]Дата_время (ГГГГ-ММ-ДД_ЧЧ:ММ)}" "
 printf "Символов в пароле: %s\n" "$(printf %s "{INPUT [PASSWORD]Пароль}" | wc -c)"',
 'HEX принимает 0-9A-F до 8 цифр (префикс 0x необязателен), bash считает 16#. PASSWORD скрывает ввод в диалоге звёздами; в сам терминал пароль печатается посимвольно, как и любой макрос, поэтому показываем только длину', 0),
 
+-- LOCAL: локальные команды выполняются на компьютере с приложением (категория 42)
+(104, 6, 42, 'LOCAL:CMD — несколько строк',
+'{LOCAL:CMD|echo user=%USERNAME% & echo host=%COMPUTERNAME%:LOCAL}',
+'LOCAL запускает команду локально (cmd.exe) только после подтверждения и вводит в целевое окно только stdout. Без :SINGLE переводы строк сохраняются как Enter, один завершающий перевод строки убирается', 0),
+(105, 6, 42, 'LOCAL:CMD:SINGLE — одно значение',
+'echo "Локальный пользователь: {LOCAL:CMD:SINGLE|echo %USERNAME%:LOCAL}"',
+'SINGLE требует ровно одну строку вывода: лишние переносы прерывают вставку. Удобно подставлять локальное значение прямо в команду. Внутри LOCAL-команды макросы не разбираются', 0),
+(106, 6, 42, 'LOCAL:PS — несколько строк',
+'{LOCAL:PS|Get-Date -Format yyyy-MM-dd; (Get-Item Env:USERNAME).Value:LOCAL}',
+'PS использует Windows PowerShell. Две строки вывода будут введены в целевое окно как две строки с Enter; если нужен вывод в одну строку, используй SINGLE', 0),
+(107, 6, 42, 'LOCAL:PS:SINGLE — дата одной строкой',
+'echo "Локальная дата: {LOCAL:PS:SINGLE|Get-Date -Format yyyy-MM-dd:LOCAL}"',
+'Проверка на одну строку после удаления завершающего перевода. Таймаут локальной команды 30 секунд, лимит вывода 64 КиБ; stderr в терминал не попадает', 0),
+
 -- Диагностика: длинный скрипт для проверки медленной печати и автодополнения (категория 44)
 (103, 6, 44, 'Safe System Diagnostics Script',
 '#!/bin/bash
@@ -384,7 +398,8 @@ INSERT INTO snippet_tags(snippet_id, tag_id) VALUES
 (92,12),(92,33),(92,41),(93,21),(93,33),(93,41),(94,23),(94,41),
 (95,17),(95,8),(95,41),(96,17),(96,10),(96,41),
 (97,1),(97,41),(98,1),(98,41),(99,38),(99,41),(100,38),(100,41),
-(101,1),(101,41),(102,1),(102,41),(103,1),(103,2),(103,40);
+(101,1),(101,41),(102,1),(102,41),(103,1),(103,2),(103,40),
+(104,38),(104,41),(105,38),(105,41),(106,38),(106,41),(107,38),(107,41);
 
 -- FAVORITES (избранное: порядок для горячих слотов 1..0)
 INSERT INTO snippet_favorites(user_id, snippet_id, sort_order) VALUES
@@ -393,7 +408,7 @@ INSERT INTO snippet_favorites(user_id, snippet_id, sort_order) VALUES
 (3,46,0),(3,47,1),(3,53,2),
 (4,61,0),(4,68,1),(4,66,2),
 (5,81,0),(5,79,1),(5,83,2),
-(6,85,0),(6,87,1),(6,97,2),(6,92,3),(6,103,4);
+(6,85,0),(6,87,1),(6,97,2),(6,92,3),(6,103,4),(6,104,5);
 
 -- CHAINS (цепочки сниппетов: имя уникально в рамках workspace)
 INSERT INTO snippet_chains(id, user_id, name, auto_enter) VALUES
@@ -425,7 +440,8 @@ INSERT INTO saved_queries(id, user_id, name, query_text) VALUES
 (5, 4, 'Мониторинг и логи',             'tag:monitoring OR tag:logs'),
 (6, 6, 'Все макросы',                   'tag:macros'),
 (7, 6, 'Ввод и валидация',              'tag:macros "INPUT"'),
-(8, 6, 'Автоматизация и клавиши',       'tag:macros tag:automation');
+(8, 6, 'Автоматизация и клавиши',       'tag:macros tag:automation'),
+(9, 6, 'Локальные макросы',             'tag:macros "LOCAL"');
 
 -- RUN HISTORY
 INSERT INTO snippet_runs(snippet_id, run_at, executed_by_user_id) VALUES
@@ -479,4 +495,6 @@ INSERT INTO snippet_runs(snippet_id, run_at, executed_by_user_id) VALUES
 (94, strftime('%s','now')-86400*3,  6),(95, strftime('%s','now')-86400*4,  6),(96, strftime('%s','now')-86400*9,  6),
 (97, strftime('%s','now')-86400*2,  6),(98, strftime('%s','now')-86400*5,  6),(99, strftime('%s','now')-86400*1,  6),
 (100, strftime('%s','now')-86400*4, 6),(101, strftime('%s','now')-86400*7, 6),(102, strftime('%s','now')-86400*3, 6),
-(103, strftime('%s','now')-86400*1, 6),(103, strftime('%s','now')-7200,     6);
+(103, strftime('%s','now')-86400*1, 6),(103, strftime('%s','now')-7200,     6),
+(104, strftime('%s','now')-1800,     6),(105, strftime('%s','now')-7200,     6),
+(106, strftime('%s','now')-10800,    6),(107, strftime('%s','now')-14400,    6);

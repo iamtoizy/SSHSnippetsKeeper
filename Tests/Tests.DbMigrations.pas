@@ -19,6 +19,7 @@ type
         function SchemaFilePath(const AFilename: string): string;
         procedure ExecFile(AConn: TFDConnection; const AFilename: string);
         function ObjectNames(AConn: TFDConnection): TStringList;
+        procedure ApplyBaselineScript;
     public
         [Setup]
         procedure Setup;
@@ -50,6 +51,9 @@ type
         procedure BaselineScript_AppliesInSingleTransaction;
 
         [Test]
+        procedure SeedData_ContainsLocalMacroExamples;
+
+        [Test]
         procedure FailedScript_RollsBackWholeTransaction;
     end;
 
@@ -65,6 +69,7 @@ uses
     FireDAC.Stan.Async,
     FireDAC.Stan.Def,
     FireDAC.Stan.ExprFuncs,
+    MacroEngine,
     System.IOUtils,
     System.SysUtils
     ;
@@ -436,7 +441,7 @@ begin
     end;
 end;
 
-procedure TDbMigrationTests.BaselineScript_AppliesInSingleTransaction;
+procedure TDbMigrationTests.ApplyBaselineScript;
 var
     Script: TFDScript;
 begin
@@ -461,11 +466,68 @@ begin
     finally
         Script.Free;
     end;
+end;
+
+procedure TDbMigrationTests.BaselineScript_AppliesInSingleTransaction;
+begin
+    ApplyBaselineScript;
 
     Assert.AreEqual(Integer(APP_DB_VERSION),
         Integer(FConn.ExecSQLScalar('PRAGMA user_version')));
     Assert.AreEqual('ok', string(FConn.ExecSQLScalar('PRAGMA integrity_check')));
     Assert.IsTrue(Integer(FConn.ExecSQLScalar('SELECT COUNT(*) FROM users')) > 0);
+end;
+
+procedure TDbMigrationTests.SeedData_ContainsLocalMacroExamples;
+var
+    Engine: TMacroEngine;
+    Q: TFDQuery;
+    Invalid: TArray<string>;
+begin
+    ApplyBaselineScript;
+
+    // Четыре формы LOCAL-макроса в демо-наборе: CMD/PS, с SINGLE и без
+    Assert.AreEqual(4, Integer(FConn.ExecSQLScalar(
+        'SELECT COUNT(*) FROM snippets WHERE id BETWEEN 104 AND 107')));
+    Assert.AreEqual(4, Integer(FConn.ExecSQLScalar(
+        'SELECT COUNT(*) FROM snippets WHERE id BETWEEN 104 AND 107 ' +
+        'AND content LIKE ''%{LOCAL:%:LOCAL}%''')));
+    Assert.AreEqual(2, Integer(FConn.ExecSQLScalar(
+        'SELECT COUNT(*) FROM snippets WHERE id BETWEEN 104 AND 107 ' +
+        'AND content LIKE ''%{LOCAL:CMD%''')));
+    Assert.AreEqual(2, Integer(FConn.ExecSQLScalar(
+        'SELECT COUNT(*) FROM snippets WHERE id BETWEEN 104 AND 107 ' +
+        'AND content LIKE ''%{LOCAL:PS%''')));
+    Assert.AreEqual(2, Integer(FConn.ExecSQLScalar(
+        'SELECT COUNT(*) FROM snippets WHERE id BETWEEN 104 AND 107 ' +
+        'AND content LIKE ''%:SINGLE|%''')));
+
+    // Примеры должны находиться через тег macros и умную папку
+    Assert.AreEqual(4, Integer(FConn.ExecSQLScalar(
+        'SELECT COUNT(*) FROM snippet_tags WHERE tag_id = 41 ' +
+        'AND snippet_id BETWEEN 104 AND 107')));
+    Assert.AreEqual(1, Integer(FConn.ExecSQLScalar(
+        'SELECT COUNT(*) FROM saved_queries WHERE id = 9 AND user_id = 6')));
+
+    // Каждый пример должен разбираться движком макросов без tkUnknown
+    Engine := TMacroEngine.Create;
+    Q := TFDQuery.Create(nil);
+    try
+        Q.Connection := FConn;
+        Q.SQL.Text :=
+            'SELECT id, content FROM snippets WHERE id BETWEEN 104 AND 107 ORDER BY id';
+        Q.Open;
+        while not Q.Eof do
+        begin
+            Invalid := Engine.ValidateCommands(Q.FieldByName('content').AsString);
+            Assert.AreEqual(Integer(0), Integer(Length(Invalid)),
+                'Некорректный макрос в демо-сниппете ' + Q.FieldByName('id').AsString);
+            Q.Next;
+        end;
+    finally
+        Q.Free;
+        Engine.Free;
+    end;
 end;
 
 procedure TDbMigrationTests.FailedScript_RollsBackWholeTransaction;
