@@ -54,6 +54,8 @@ object QuickSearchForm: TQuickSearchForm
       Height = 17
       Caption = #1058#1077#1082#1089#1090#1086#1074#1099#1081
       Checked = True
+      ParentShowHint = False
+      ShowHint = True
       TabOrder = 1
       TabStop = True
     end
@@ -63,6 +65,8 @@ object QuickSearchForm: TQuickSearchForm
       Width = 108
       Height = 17
       Caption = 'FTS'
+      ParentShowHint = False
+      ShowHint = True
       TabOrder = 2
     end
     object cbUser: TComboBox

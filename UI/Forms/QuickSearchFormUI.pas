@@ -63,6 +63,7 @@ type
         procedure AppShowHint(var HintStr: string; var CanShow: Boolean; var HintInfo: VCL.Controls.THintInfo);
         procedure DeactivateTimerTick(Sender: TObject);
         procedure SearchTimerTick(Sender: TObject);
+        procedure ToggleSearchMode;
         procedure InsertSelectedSnippet;
         procedure UpdateResults;
         procedure LoadUsersToComboBox;
@@ -96,6 +97,7 @@ uses
     SnippetRunner,
     SnippetViewData,
     System.UITypes,
+    Common.Helpers,
     Common.Localization,
     UI.HoverHelpManager,
 
@@ -584,6 +586,23 @@ begin
     UpdateResults;
 end;
 
+procedure TQuickSearchForm.ToggleSearchMode;
+begin
+    if not rbFTS.Enabled or not rbText.Enabled then
+        Exit;
+
+    rbFTS.Checked := not rbFTS.Checked;
+    rbText.Checked := not rbFTS.Checked;
+
+    FSearchTimer.Enabled := False;
+    UpdateResults;
+
+    if rbFTS.Checked then
+        ShowSimpleToast(TUIStateLoader.GetMessage('SearchMode.ToFTS'), '', 'SearchModeNotification')
+    else
+        ShowSimpleToast(TUIStateLoader.GetMessage('SearchMode.ToText'), '', 'SearchModeNotification');
+end;
+
 procedure TQuickSearchForm.FormHide(Sender: TObject);
 begin
     FDeactivateTimer.Enabled := False;
@@ -596,6 +615,15 @@ var
     NewAlpha: Integer;
 begin
     case Key of
+        VK_F3:
+            begin
+                if Shift = [] then
+                begin
+                    ToggleSearchMode;
+                    Key := 0;
+                end;
+                Exit;
+            end;
         VK_ESCAPE:
             begin
                 if Trim(ebQuickSearch.Text) <> '' then

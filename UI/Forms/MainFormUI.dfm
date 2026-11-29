@@ -176,6 +176,8 @@ object MainForm: TMainForm
         Anchors = [akLeft, akTop, akRight]
         Caption = #1058#1077#1082#1089#1090#1086#1074#1099#1081
         Checked = True
+        ParentShowHint = False
+        ShowHint = True
         TabOrder = 0
         TabStop = True
         OnClick = rbTextClick
@@ -187,6 +189,8 @@ object MainForm: TMainForm
         Height = 17
         Anchors = [akLeft, akTop, akRight]
         Caption = 'FTS'
+        ParentShowHint = False
+        ShowHint = True
         TabOrder = 1
         OnClick = rbTextClick
       end

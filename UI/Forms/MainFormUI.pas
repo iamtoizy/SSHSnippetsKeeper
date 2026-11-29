@@ -413,6 +413,7 @@ type
         function ShowChainEditor(ChainID: Integer; InitialSnippetID: Integer = 0): Integer;
         procedure SaveCurrentSearchAsSavedQuery;
         procedure SetSearchBoxText(const AText: string);
+        procedure ToggleSearchMode;
         procedure ClearInjectedSearchIfAny;
         procedure RefreshCurrentSnippetList;
         procedure ChainStarted;
@@ -4296,6 +4297,15 @@ begin
     begin
         FTags.ClearFilter;
         Key := 0;
+        Exit;
+    end;
+
+    // F3 переключает тип поиска, но не должен мешать встроенной редакции дерева
+    if (Key = VK_F3) and (Shift = []) and not tvCategories.IsEditing and
+       not lvTags.IsEditing then
+    begin
+        ToggleSearchMode;
+        Key := 0;
     end;
 end;
 
@@ -4428,6 +4438,21 @@ end;
 procedure TMainForm.rbTextClick(Sender: TObject);
 begin
     ebSearchChange(Sender);
+end;
+
+procedure TMainForm.ToggleSearchMode;
+begin
+    if not rbFTS.Enabled or not rbText.Enabled then
+        Exit;
+
+    rbFTS.Checked := not rbFTS.Checked;
+    rbText.Checked := not rbFTS.Checked;
+    rbTextClick(Self);
+
+    if rbFTS.Checked then
+        FStatus.Flash(TUIStateLoader.GetMessage('SearchMode.ToFTS'))
+    else
+        FStatus.Flash(TUIStateLoader.GetMessage('SearchMode.ToText'));
 end;
 
 procedure TMainForm.sbBottomMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer);

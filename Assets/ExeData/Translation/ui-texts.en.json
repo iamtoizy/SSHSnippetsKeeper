@@ -2,13 +2,15 @@
   "MainForm": {
     "Caption": "SSH Snippets Keeper",
     "ebSearch": {
-      "TextHint": "Type something to search the database..."
+      "TextHint": "Type something to search the database... (F3 - switch search mode)"
     },
     "rbText": {
-      "Caption": "Simple Search"
+      "Caption": "Simple Search",
+      "Hint": "Simple text search. Press F3 to switch to FTS5 search."
     },
     "rbFTS": {
-      "Caption": "FTS5 Search"
+      "Caption": "FTS5 Search",
+      "Hint": "FTS5 search. Press F3 to switch to simple text search."
     },
     "cbUser": {
       "Hint": "Current workspace. Click ⚙ to manage workspaces."
@@ -632,13 +634,15 @@
   },
   "QuickSearchForm": {
     "ebQuickSearch": {
-      "TextHint": "Type something..."
+      "TextHint": "Type something... (F3 - switch search mode)"
     },
     "rbText": {
-      "Caption": "Simple Search"
+      "Caption": "Simple Search",
+      "Hint": "Simple text search. Press F3 to switch to FTS5 search."
     },
     "rbFTS": {
-      "Caption": "FTS5 Search"
+      "Caption": "FTS5 Search",
+      "Hint": "FTS5 search. Press F3 to switch to simple text search."
     },
     "cbUser": {
       "Hint": "Current workspace"
@@ -1319,6 +1323,10 @@
     }
   },
   "Messages": {
+    "SearchMode": {
+      "ToFTS": "Search mode: FTS5. Press F3 to switch to simple text search.",
+      "ToText": "Search mode: simple text. Press F3 to switch to FTS5 search."
+    },
     "CompletionManager": {
       "InputNameTitle": "Command name",
       "InputNamePrompt": "Enter the command name:",
@@ -1388,7 +1396,7 @@
         "ebSearch": {
           "Title": "Search Bar",
           "Main": "Search covers title, code, comments, and tags; the engine also matches parts of words (query <code>List</code> finds <code>TList</code>), results are sorted by relevance.<br><blockquote><b>Query language:</b><ul><li><code>word</code> — full-text search; several words in a row are searched as a phrase;</li><li><code>tag:word</code> — filter by tag name; multiple tag: — all must match;</li><li><code>cat:name</code> — the snippet's direct category; multiple cat: — any of them;</li><li><code>title:word</code> — substring in the title;</li><li><code>comment:word</code> — substring in the comment;</li><li><code>lang:word</code> — substring in the snippet language; multiple lang: — any match;</li><li><code>content:word</code> — substring in the snippet code (title and tags are not searched);</li><li><code>\"phrase\"</code> — exact phrase; works for title:, comment:, content: and without a prefix (title, code, tags);</li><li><code>created:2025-01-15</code> — creation day; <code>created:2025-01</code> — the whole month; <code>updated:2025-11-05T10:30</code> — the modification minute (a quoted space can be used instead of T); operators: =, &gt;, &gt;=, &lt;, &lt;=;</li><li><code>fav</code> — favorites only; <code>-fav</code> — exclude favorites;</li><li><code>-word</code> — exclude snippets containing the word in title or code.</li></ul>Tokens combine: <code>fav tag:docker title:logs lang:python created:2025-01</code>. Search is case-insensitive.</blockquote>",
-          "Expanded": "Type a query while the search bar is focused, and it will be applied automatically.<br><br>Tag Management (Global):<br><code>CTRL+SHIFT+A</code> — Add tag<br><code>CTRL+SHIFT+E</code> — Edit tag<br><code>CTRL+SHIFT+D</code> — Delete tag"
+          "Expanded": "<code>F3</code> — switch the search type (simple text / FTS5).<br>Type a query while the search bar is focused, and it will be applied automatically.<br><br>Tag Management (Global):<br><code>CTRL+SHIFT+A</code> — Add tag<br><code>CTRL+SHIFT+E</code> — Edit tag<br><code>CTRL+SHIFT+D</code> — Delete tag"
         },
         "FrequentlyUsed": "Frequently Used",
         "Recent": "Recent",
@@ -1571,7 +1579,7 @@
       "QuickSearchForm": {
         "Title": "Quick Search",
         "Main": "Floating quick search panel for snippets. Opens with the global <code>ALT+Q</code> hotkey. Start typing — the result list updates automatically. With an empty query, favorite snippets are shown (the first ten are hot slots for quick launching). Drag the panel edges to resize; <code>CTRL</code>+left mouse button moves the whole window.",
-        "Expanded": "<b>Search modes</b><br>• «Text search» — substring search across snippets.<br>• «FTS5 search» — full-text search supporting <code>AND</code>, <code>OR</code>, <code>NOT</code> operators, quotes and <code>*</code> prefixes.<br>• Queries shorter than three characters are not executed.<br>• The drop-down list on the right limits the search to a single workspace.<br><br><b>Keys</b><br><code>ENTER</code> — run the selected snippet<br><code>↑</code> / <code>↓</code> — move focus from the search box to the results list<br><code>ESC</code> — clear the query; press again to close the panel<br><code>1</code>…<code>0</code> — launch a favorite by number (with an empty query)<br><code>CTRL+ALT+↑</code> / <code>↓</code> — adjust window opacity (<code>SHIFT</code> — larger step)<br><br>Double-click a row to run the snippet. Hover a row to preview its content."
+        "Expanded": "<b>Search modes</b><br>• «Text search» — substring search across snippets.<br>• «FTS5 search» — full-text search supporting <code>AND</code>, <code>OR</code>, <code>NOT</code> operators, quotes and <code>*</code> prefixes.<br>• Queries shorter than three characters are not executed.<br>• The drop-down list on the right limits the search to a single workspace.<br><br><b>Keys</b><br><code>F3</code> — switch the search type (simple text / FTS5)<br><code>ENTER</code> — run the selected snippet<br><code>↑</code> / <code>↓</code> — move focus from the search box to the results list<br><code>ESC</code> — clear the query; press again to close the panel<br><code>1</code>…<code>0</code> — launch a favorite by number (with an empty query)<br><code>CTRL+ALT+↑</code> / <code>↓</code> — adjust window opacity (<code>SHIFT</code> — larger step)<br><br>Double-click a row to run the snippet. Hover a row to preview its content."
       },
       "TerminalManager": {
         "lvWindows": {
