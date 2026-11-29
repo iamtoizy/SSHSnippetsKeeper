@@ -1189,6 +1189,8 @@ var
     // Copy() создаёт новый массив - ссылка в копии заменяется, оригинал
     // в FSettings остаётся нетронутым
     procedure DeepCopyArrays(var ATarget: TAppSettings);
+    var
+        HubIdx: Integer;
 
         // Rules внутри шаблона - тоже динамический массив: Copy() внешнего
         // массива делит вложенные Rules с оригиналом. Шифрование их не
@@ -1209,6 +1211,11 @@ var
             Copy(FSettings.GlobalTitleDenyRules.Items);
         ATarget.AISettings.Items :=
             Copy(FSettings.AISettings.Items);
+        // Модели внутри хаба - тоже динамический массив: без копии EncryptAIKeys
+        // шифровало бы ключи прямо в живых настройках
+        for HubIdx := 0 to High(ATarget.AISettings.Items) do
+            ATarget.AISettings.Items[HubIdx].Items.Items :=
+                Copy(FSettings.AISettings.Items[HubIdx].Items.Items);
         ATarget.DbProfiles.Items :=
             Copy(FSettings.DbProfiles.Items);
         ATarget.RecentDatabases.Items :=

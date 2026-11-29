@@ -333,6 +333,11 @@ begin
 
     M1.Data := S;
     M1.Save;
+
+    // Шифрование не должно портить живые настройки: в тот же ключ AI-сервис
+    // будет читать уже после Save, до перезапуска приложения
+    Assert.AreEqual(SECRET_TEST_KEY,
+        M1.Data.AISettings.Items[1].Items.Items[0].APIKey);
     M1 := nil;
 
     Assert.IsTrue(TFile.Exists(SettingsPath));

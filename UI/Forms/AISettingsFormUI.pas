@@ -242,11 +242,22 @@ begin
 end;
 
 procedure TAISettingsForm.actSaveExecute(Sender: TObject);
+var
+    Current: TAppSettings;
+    I: Integer;
 begin
     SaveCurrentEditorData; // Сохраняем то, что открыто в редакторе прямо сейчас
 
-    // Переносим изменения из локальной структуры в глобальную
-    AppContext.SettingsManager.Data := FLocalSettings;
+    // Форма немадальная: её локальный снимок мог устареть, пока пользователь
+    // менял другие настройки. Переносим только AI-секцию, чтобы не откатить
+    // список разрешённых приложений и остальные секции.
+    Current := AppContext.SettingsManager.Data;
+    Current.AISettings.Items := Copy(FLocalSettings.AISettings.Items);
+    for I := 0 to High(Current.AISettings.Items) do
+        Current.AISettings.Items[I].Items.Items :=
+            Copy(FLocalSettings.AISettings.Items[I].Items.Items);
+
+    AppContext.SettingsManager.Data := Current;
 
     // Записываем обновленный JSON на диск
     AppContext.SettingsManager.Save;
