@@ -40,7 +40,7 @@ type
         ): string;
     end;
 
-    TArchiveBuilderForm = class(TBaseForm)
+    TArchiveBuilderForm = class(TEscapeCloseForm)
         pcMain: TPageControl;
         tsCreate: TTabSheet;
         tsExtract: TTabSheet;

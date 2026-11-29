@@ -35,7 +35,7 @@ type
         property OnBrushMove: TProc<Integer, Integer> read FOnBrushMove write FOnBrushMove;
     end;
 
-    TCronGenForm = class(TBaseForm)
+    TCronGenForm = class(TEscapeCloseForm)
         pnlTop: TPanel;
         lbTitle: TLabel;
         ebCronExpression: TEdit;

@@ -29,7 +29,7 @@ type
         Unique: Boolean;
     end;
 
-    TPasswordGenForm = class(TBaseForm)
+    TPasswordGenForm = class(TEscapeCloseForm)
         seLength: TSpinEdit;
         lbLength: TLabel;
         lbEntropy: TLabel;

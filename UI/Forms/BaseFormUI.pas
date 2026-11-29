@@ -108,6 +108,11 @@ type
         class function ExecuteModal(Owner: TComponent; AppContext: IAppContext): TModalResult;
     end;
 
+    TEscapeCloseForm = class(TBaseForm)
+    public
+        function IsShortCut(var Message: TWMKey): Boolean; override;
+    end;
+
 implementation
 
 uses
@@ -118,8 +123,24 @@ uses
     UI.BusyIndicator,
     Vcl.Dialogs,
     Vcl.Graphics,
+    Vcl.StdCtrls,
     Winapi.Windows
     ;
+
+function TEscapeCloseForm.IsShortCut(var Message: TWMKey): Boolean;
+begin
+    Result := inherited IsShortCut(Message);
+    if Result or (Message.CharCode <> VK_ESCAPE) or
+        (KeyDataToShiftState(Message.KeyData) <> []) then
+        Exit;
+
+    if (ActiveControl is TCustomCombo) and TCustomCombo(ActiveControl).DroppedDown then
+        Exit;
+
+    Result := True;
+    if Message.KeyData and (KF_REPEAT shl 16) = 0 then
+        Close;
+end;
 
 procedure TForm.WndProc(var Message: TMessage);
 var

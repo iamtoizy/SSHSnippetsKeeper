@@ -20,7 +20,7 @@ uses
     ;
 
 type
-    TEpochConverterForm = class(TBaseForm)
+    TEpochConverterForm = class(TEscapeCloseForm)
         gbParse: TGroupBox;
         tmrLiveUpdate: TTimer;
         pBottom: TPanel;

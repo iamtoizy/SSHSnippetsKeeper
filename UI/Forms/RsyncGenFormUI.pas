@@ -19,7 +19,7 @@ uses
     ;
 
 type
-    TRsyncGenForm = class(TBaseForm)
+    TRsyncGenForm = class(TEscapeCloseForm)
         pnlTop: TPanel;
         lbTitle: TLabel;
         mCommand: TMemo;

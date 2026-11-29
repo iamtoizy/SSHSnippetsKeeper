@@ -14,7 +14,7 @@ uses
     ;
 
 type
-    TMacroCardEditorForm = class(TBaseForm)
+    TMacroCardEditorForm = class(TEscapeCloseForm)
         lbTitle: TLabel;
         pnlProps: TPanel;
         lbStepType: TLabel;

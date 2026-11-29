@@ -24,7 +24,7 @@ uses
     ;
 
 type
-    TNetworkForm = class(TBaseForm)
+    TNetworkForm = class(TEscapeCloseForm)
         gbTop: TGroupBox;
         seMask: TSpinEdit;
         pcMain: TPageControl;

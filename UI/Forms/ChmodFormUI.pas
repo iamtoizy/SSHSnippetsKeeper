@@ -20,7 +20,7 @@ uses
     ;
 
 type
-    TChmodForm = class(TBaseForm)
+    TChmodForm = class(TEscapeCloseForm)
         gbOwner: TGroupBox;
         cbUr: TCheckBox;
         cbUw: TCheckBox;
