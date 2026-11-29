@@ -4,6 +4,7 @@ interface
 
 uses
     Common.CmdLine,
+    Core.Entities.Snippet,
     FireDAC.Comp.Client,
     System.SysUtils
     ;
@@ -33,6 +34,9 @@ const
     // Сколько последних pre_import_-снапшотов хранится рядом с файлом БД
     // Экспортирована для тестов (Tests.DbMigrations)
     IMPORT_SNAPSHOT_KEEP = 3;
+
+    // Диагностика: предупреждения не мешают работе, но требуют внимания
+    DOCTOR_EXIT_WARN = 1;
 
 type
     // БД создана более новой версией приложения - применять миграции (и откат) нельзя
@@ -120,6 +124,35 @@ function FindLatestAutoBackup(const ADatabaseFile: string;
 function AutoBackupDue(const ADatabaseFile: string;
     AIntervalSeconds: Integer): Boolean;
 
+// Результат одной проверки `doctor`. Fix - рекомендация, не команда:
+// doctor ничего не меняет в установке и БД.
+type
+TDoctorStatus = (dsOk, dsInfo, dsWarn, dsFail);
+
+TDoctorCheck = record
+    Name: string;
+    Status: TDoctorStatus;
+    Detail: string;
+    Fix: string;
+end;
+
+function BuildDoctorChecks(const Params: TCmdLineParams): TArray<TDoctorCheck>;
+function DoctorExitCode(const Checks: TArray<TDoctorCheck>): Integer;
+function DoctorChecksToJson(const Checks: TArray<TDoctorCheck>): string;
+function ExecuteDoctorCommand(const Params: TCmdLineParams): Integer;
+
+// Неинтерактивные команды над библиотекой сниппетов. Вывод - компактный JSON
+// в stdout (-list, -search) или JSON-бандл в файл (-export). GUI и IAppContext
+// не используются, поэтому команды работают при уже запущенном приложении.
+function ExecuteListCommand(const Params: TCmdLineParams): Integer;
+function ExecuteSearchCommand(const Params: TCmdLineParams): Integer;
+function ExecuteExportCommand(const Params: TCmdLineParams): Integer;
+
+// Чистая сборка JSON-массива сниппетов: вынесена из команд, чтобы тестировать
+// форму вывода без перехвата консоли
+function SnippetsToJson(const Snippets: TArray<TSnippetDTO>;
+    AIncludeContent: Boolean): string;
+
 // Консольный режим ключа /migrate: накатывает схему и завершает процесс
 // с кодом возврата (без GUI и мьютекса единственного экземпляра).
 // Путь к БД берётся из Params.DbPath (ключ /db).
@@ -137,17 +170,27 @@ implementation
 
 uses
     Common.AppVersion,
+    Common.Helpers,
+    Common.JsonSerializer,
     Common.Localization,
+    Common.QueryLanguage,
     Common.Settings,
+    Core.Entities.Tag,
+    Core.Entities.User,
+    Core.Interfaces.Data,
     Core.Interfaces.Settings,
     Data.Database.Security,
     FireDAC.Comp.DataSet,
     FireDAC.Comp.Script,
     FireDAC.Phys.SQLite,
+    SnippetRepository,
     System.Classes,
+    System.DateUtils,
     System.Generics.Collections,
     System.Generics.Defaults,
     System.IOUtils,
+    System.JSON,
+    UserRepository,
     Winapi.Windows
     ;
 
@@ -674,16 +717,20 @@ var
     Handle: THandle;
     Src: TBytes;
     Written: DWORD;
+    Line: string;
 begin
     Handle := GetStdHandle(STD_OUTPUT_HANDLE);
     if (Handle = 0) or (Handle = INVALID_HANDLE_VALUE) then
         Exit;
 
+    // Перевод строки добавляем сами: WriteConsoleW не делает этого,
+    // а JSON и списки команд должны быть построчно читаемыми и в консоли
+    Line := AText + sLineBreak;
     // В консоли пишем через WriteConsoleW (сохраняет Unicode),
     // при перенаправленном выводе (pipe/файл) - UTF8 через WriteFile
-    if not ConsoleWriteTextW(Handle, PChar(AText), Length(AText), Written, nil) then
+    if not ConsoleWriteTextW(Handle, PChar(Line), Length(Line), Written, nil) then
     begin
-        Src := TEncoding.UTF8.GetBytes(AText + sLineBreak);
+        Src := TEncoding.UTF8.GetBytes(Line);
         WriteFile(Handle, Src[0], Length(Src), Written, nil);
     end;
 end;
@@ -1051,6 +1098,527 @@ begin
     end;
 end;
 
+procedure AppendDoctorCheck(var Checks: TArray<TDoctorCheck>;
+    const AName: string; AStatus: TDoctorStatus;
+    const ADetail, AFix: string);
+var
+    Check: TDoctorCheck;
+begin
+    Check := Default(TDoctorCheck);
+    Check.Name := AName;
+    Check.Status := AStatus;
+    Check.Detail := ADetail;
+    Check.Fix := AFix;
+    Checks := Checks + [Check];
+end;
+
+function DoctorStatusText(AStatus: TDoctorStatus): string;
+begin
+    case AStatus of
+        dsOk:
+            Result := TUIStateLoader.GetMessage('CmdLine.DoctorOk');
+        dsInfo:
+            Result := TUIStateLoader.GetMessage('CmdLine.DoctorInfo');
+        dsWarn:
+            Result := TUIStateLoader.GetMessage('CmdLine.DoctorWarn');
+    else
+        Result := TUIStateLoader.GetMessage('CmdLine.DoctorFail');
+    end;
+end;
+
+function DoctorExitCode(const Checks: TArray<TDoctorCheck>): Integer;
+var
+    I: Integer;
+    HasFail, IntegrityFail, NoFileFail: Boolean;
+begin
+    HasFail := False;
+    IntegrityFail := False;
+    NoFileFail := False;
+
+    for I := 0 to High(Checks) do
+        if Checks[I].Status = dsFail then
+        begin
+            HasFail := True;
+            if Checks[I].Name = 'db-integrity' then
+                IntegrityFail := True;
+            if Checks[I].Name = 'db-file' then
+                NoFileFail := True;
+        end;
+
+    if IntegrityFail then
+        Exit(MIGRATE_EXIT_INTEGRITY);
+    if NoFileFail then
+        Exit(MIGRATE_EXIT_NO_FILE);
+    if HasFail then
+        Exit(MIGRATE_EXIT_FAILED);
+
+    for I := 0 to High(Checks) do
+        if Checks[I].Status = dsWarn then
+            Exit(DOCTOR_EXIT_WARN);
+    Result := MIGRATE_EXIT_OK;
+end;
+
+function DoctorStatusJson(AStatus: TDoctorStatus): string;
+begin
+    // Статусы в JSON - стабильные английские идентификаторы, не зависящие
+    // от языка интерфейса: потребитель не должен парсить локализованный текст
+    case AStatus of
+        dsOk: Result := 'ok';
+        dsInfo: Result := 'info';
+        dsWarn: Result := 'warning';
+    else
+        Result := 'fail';
+    end;
+end;
+
+function DoctorChecksToJson(const Checks: TArray<TDoctorCheck>): string;
+var
+    Root: TJSONObject;
+    Items: TJSONArray;
+    I: Integer;
+    Item: TJSONObject;
+begin
+    Root := TJSONObject.Create;
+    try
+        Items := TJSONArray.Create;
+        for I := 0 to High(Checks) do
+        begin
+            Item := TJSONObject.Create;
+            Item.AddPair('name', Checks[I].Name);
+            Item.AddPair('status', DoctorStatusJson(Checks[I].Status));
+            Item.AddPair('detail', Checks[I].Detail);
+            if Checks[I].Fix <> '' then
+                Item.AddPair('fix', Checks[I].Fix);
+            Items.AddElement(Item);
+        end;
+        Root.AddPair('checks', Items);
+        Result := Root.ToJSON;
+    finally
+        Root.Free;
+    end;
+end;
+
+function CheckDoctorDatabase(Connection: TFDConnection;
+    var Checks: TArray<TDoctorCheck>): Integer;
+var
+    Q: TFDQuery;
+    Version: Integer;
+    Integrity: string;
+begin
+    Result := MIGRATE_EXIT_OK;
+    Q := TFDQuery.Create(nil);
+    try
+        Q.Connection := Connection;
+
+        Q.SQL.Text := 'PRAGMA user_version';
+        Q.Open;
+        Version := Q.Fields[0].AsInteger;
+        Q.Close;
+        if Version > APP_DB_VERSION then
+            AppendDoctorCheck(Checks, 'db-schema', dsFail,
+                Format('Database schema v%d is newer than app v%d',
+                    [Version, APP_DB_VERSION]), 'Update the application')
+        else if Version < APP_DB_VERSION then
+            AppendDoctorCheck(Checks, 'db-schema', dsWarn,
+                Format('Database schema v%d, app expects v%d',
+                    [Version, APP_DB_VERSION]), 'Run -migrate -db=<file>')
+        else
+            AppendDoctorCheck(Checks, 'db-schema', dsOk,
+                Format('Database schema v%d', [Version]), '');
+
+        Q.SQL.Text := 'PRAGMA integrity_check';
+        Q.Open;
+        Integrity := Q.Fields[0].AsString;
+        Q.Close;
+        if SameText(Integrity, 'ok') then
+            AppendDoctorCheck(Checks, 'db-integrity', dsOk, 'integrity_check: ok', '')
+        else
+            AppendDoctorCheck(Checks, 'db-integrity', dsFail,
+                'integrity_check: ' + Integrity, 'Restore the database from a backup');
+
+        Q.SQL.Text := 'PRAGMA foreign_key_check';
+        Q.Open;
+        if Q.IsEmpty then
+            AppendDoctorCheck(Checks, 'db-integrity', dsOk, 'foreign_key_check: ok', '')
+        else
+            AppendDoctorCheck(Checks, 'db-integrity', dsFail,
+                'foreign_key_check: violations found', 'Restore the database from a backup');
+    finally
+        Q.Free;
+    end;
+end;
+
+function BuildDoctorChecks(const Params: TCmdLineParams): TArray<TDoctorCheck>;
+var
+    Checks, DbChecks: TArray<TDoctorCheck>;
+    SettingsPath, TemplatePath, StylesPath, DbFile, KeyMaterial, JsonText: string;
+    AppVersion: string;
+    Settings: TAppSettings;
+    JsonValue: TJSONValue;
+    VsfCount, I: Integer;
+begin
+    Settings := Default(TAppSettings);
+
+    AppVersion := GetAppVersionInfo;
+    if AppVersion = '' then
+        AppendDoctorCheck(Checks, 'app-version', dsWarn,
+            'Application version is unknown', 'Rebuild the application')
+    else
+        AppendDoctorCheck(Checks, 'app-version', dsInfo,
+            'Version: ' + AppVersion, '');
+
+    if DbEngineDllAvailable then
+        AppendDoctorCheck(Checks, 'engine-dll', dsOk,
+            'sqlite3mc_x64.dll: ' + DbEngineDllPath, '')
+    else
+        AppendDoctorCheck(Checks, 'engine-dll', dsWarn,
+            'sqlite3mc_x64.dll not found next to exe',
+            'Plain databases work; copy the DLL to enable encryption');
+
+    SettingsPath := ResolvePath('settings.json');
+    if not TFile.Exists(SettingsPath) then
+        AppendDoctorCheck(Checks, 'settings', dsWarn,
+            'settings.json not found', 'Start the app once or restore settings.json')
+    else
+    begin
+        JsonText := TFile.ReadAllText(SettingsPath, TEncoding.UTF8);
+        JsonValue := TJSONObject.ParseJSONValue(JsonText);
+        try
+            if JsonValue = nil then
+                AppendDoctorCheck(Checks, 'settings', dsFail,
+                    'settings.json is not valid JSON',
+                    'Check settings.json.corrupt and restore settings.json')
+            else
+            begin
+                Settings := TJsonSerializer.FromJson<TAppSettings>(JsonText);
+                AppendDoctorCheck(Checks, 'settings', dsOk,
+                    Format('settings.json valid, allowed applications: %d',
+                        [Settings.AllowedApplications.Count]), '');
+            end;
+        finally
+            JsonValue.Free;
+        end;
+    end;
+
+    TemplatePath := ResolvePath('settings.template.json');
+    if TFile.Exists(TemplatePath) then
+        AppendDoctorCheck(Checks, 'settings-template', dsOk,
+            'settings.template.json found', '')
+    else
+        AppendDoctorCheck(Checks, 'settings-template', dsWarn,
+            'settings.template.json not found',
+            'Restore Assets\ExeData\settings.template.json');
+
+    StylesPath := ResolvePath('Styles', True);
+    VsfCount := Length(TDirectory.GetFiles(StylesPath, '*.vsf'));
+    if VsfCount > 0 then
+        AppendDoctorCheck(Checks, 'styles', dsOk,
+            Format('%d VCL styles found', [VsfCount]), '')
+    else
+        AppendDoctorCheck(Checks, 'styles', dsWarn,
+            'No custom VCL styles found', 'The Windows style will be used');
+
+    {$IFDEF SSK_NO_AI}
+    AppendDoctorCheck(Checks, 'ai', dsInfo,
+        'AI functions disabled in this build', '');
+    {$ELSE}
+    {$IFDEF SSK_PYTHON}
+    AppendDoctorCheck(Checks, 'ai', dsInfo,
+        Format('AI hubs configured: %d', [Settings.AISettings.Count]), '');
+    {$ELSE}
+    AppendDoctorCheck(Checks, 'ai', dsInfo,
+        'Python integration disabled (SSK_PYTHON not defined)', '');
+    {$ENDIF}
+    {$ENDIF}
+
+    if Params.DbPath <> '' then
+    begin
+        DbFile := ExpandFileName(Params.DbPath);
+        if not TFile.Exists(DbFile) then
+            AppendDoctorCheck(Checks, 'db-file', dsFail,
+                'Database file not found: ' + DbFile, 'Check the -db path')
+        else
+        begin
+            KeyMaterial := DbKeyMaterial(GetDbProfile(Settings, DbFile));
+            if KeyMaterial = '' then
+                KeyMaterial := DbKeyMaterial(Settings.Db);
+            if ExecuteWithConnection(DbFile,
+                function(AConnection: TFDConnection): Integer
+                begin
+                    Result := CheckDoctorDatabase(AConnection, DbChecks);
+                end, KeyMaterial) = MIGRATE_EXIT_OK then
+            begin
+                for I := 0 to High(DbChecks) do
+                    AppendDoctorCheck(Checks, DbChecks[I].Name, DbChecks[I].Status,
+                        DbChecks[I].Detail, DbChecks[I].Fix);
+            end
+            else
+                AppendDoctorCheck(Checks, 'db-open', dsFail,
+                    'Failed to open database: ' + DbFile,
+                    'Check the -db path and the encryption key');
+        end;
+    end;
+
+    Result := Checks;
+end;
+
+function ExecuteDoctorCommand(const Params: TCmdLineParams): Integer;
+var
+    Checks: TArray<TDoctorCheck>;
+    I, FailCount, WarnCount: Integer;
+    Line: string;
+begin
+    Checks := BuildDoctorChecks(Params);
+
+    if Params.Json then
+        ConsoleWrite(DoctorChecksToJson(Checks))
+    else
+    begin
+        ConsoleWrite(TUIStateLoader.GetMessage('CmdLine.DoctorTitle'));
+        for I := 0 to High(Checks) do
+        begin
+            Line := Format('%s  %s: %s', [DoctorStatusText(Checks[I].Status),
+                Checks[I].Name, Checks[I].Detail]);
+            ConsoleWrite(Line);
+            if Checks[I].Fix <> '' then
+                ConsoleWrite(TUIStateLoader.GetMessage('CmdLine.DoctorFix',
+                    [Checks[I].Fix]));
+        end;
+
+        FailCount := 0;
+        WarnCount := 0;
+        for I := 0 to High(Checks) do
+        begin
+            if Checks[I].Status = dsFail then
+                Inc(FailCount);
+            if Checks[I].Status = dsWarn then
+                Inc(WarnCount);
+        end;
+        ConsoleWrite(TUIStateLoader.GetMessage('CmdLine.DoctorSummary',
+            [Length(Checks), FailCount, WarnCount]));
+    end;
+
+    Result := DoctorExitCode(Checks);
+end;
+
+function ResolveCliUserID(AConnection: TFDConnection;
+    const AUserName: string): Integer;
+var
+    Users: TUserRepository;
+    Found: TArray<TUserDTO>;
+begin
+    Result := 0; // 0 = все рабочие пространства (как в GUI без -user)
+    if AUserName = '' then
+        Exit;
+
+    // Сначала пробуем числовой ID: это удобно для скриптов
+    Result := StrToIntDef(AUserName, -1);
+    if Result >= 0 then
+        Exit;
+
+    Users := TUserRepository.Create(AConnection);
+    try
+        Found := Users.GetByName(AUserName);
+        if Length(Found) > 0 then
+            Result := Found[0].ID
+        else
+            Result := -1;
+    finally
+        Users.Free;
+    end;
+end;
+
+function SnippetsToJson(const Snippets: TArray<TSnippetDTO>;
+    AIncludeContent: Boolean): string;
+var
+    Arr: TJSONArray;
+    Obj: TJSONObject;
+    Tags: TJSONArray;
+    I, J: Integer;
+begin
+    Arr := TJSONArray.Create;
+    try
+        for I := 0 to High(Snippets) do
+        begin
+            Obj := TJSONObject.Create;
+            Arr.AddElement(Obj);
+            Obj.AddPair('id', TJSONNumber.Create(Snippets[I].ID));
+            Obj.AddPair('title', Snippets[I].Title);
+            Obj.AddPair('language', Snippets[I].Language);
+            Obj.AddPair('categoryId', TJSONNumber.Create(Snippets[I].CategoryID));
+            Obj.AddPair('createdAt', TJSONNumber.Create(Snippets[I].CreatedAt));
+            Obj.AddPair('updatedAt', TJSONNumber.Create(Snippets[I].UpdatedAt));
+            if AIncludeContent then
+            begin
+                Obj.AddPair('content', Snippets[I].Content);
+                Obj.AddPair('comment', Snippets[I].Comment);
+            end;
+            Tags := TJSONArray.Create;
+            Obj.AddPair('tags', Tags);
+            for J := 0 to High(Snippets[I].Tags) do
+                Tags.Add(Snippets[I].Tags[J].Name);
+        end;
+        Result := Arr.ToJSON;
+    finally
+        Arr.Free;
+    end;
+end;
+
+function ExecuteDataCommand(const Params: TCmdLineParams;
+    AAction: TFunc<TFDConnection, Integer, Integer>): Integer;
+var
+    DbFile: string;
+    UserName: string;
+begin
+    Result := ResolveExistingDbFile(Params.DbPath, DbFile);
+    if Result <> MIGRATE_EXIT_OK then
+        Exit;
+
+    Result := ExecuteWithConnection(DbFile,
+        function(AConnection: TFDConnection): Integer
+        var
+            UserID: Integer;
+        begin
+            UserID := ResolveCliUserID(AConnection, Params.UserName);
+            if UserID < 0 then
+            begin
+                ConsoleWrite(TUIStateLoader.GetMessage('CmdLine.UserNotFound',
+                    [Params.UserName]));
+                Exit(MIGRATE_EXIT_NO_FILE);
+            end;
+            Result := AAction(AConnection, UserID);
+        end, ConsoleDbKeyMaterial(DbFile));
+end;
+
+function ExecuteListCommand(const Params: TCmdLineParams): Integer;
+begin
+    Result := ExecuteDataCommand(Params,
+        function(AConnection: TFDConnection; AUserID: Integer): Integer
+        var
+            Repo: TSnippetRepository;
+            Snippets: TArray<TSnippetDTO>;
+        begin
+            Repo := TSnippetRepository.Create(AConnection);
+            try
+                Snippets := Repo.GetAll(AUserID);
+                ConsoleWrite(SnippetsToJson(Snippets, False));
+            finally
+                Repo.Free;
+            end;
+            Result := MIGRATE_EXIT_OK;
+        end);
+end;
+
+function ExecuteSearchCommand(const Params: TCmdLineParams): Integer;
+var
+    QueryText: string;
+begin
+    QueryText := Trim(Params.SearchQuery);
+    if QueryText = '' then
+    begin
+        ConsoleWrite(TUIStateLoader.GetMessage('CmdLine.NoSearchQuery'));
+        Exit(MIGRATE_EXIT_FAILED);
+    end;
+
+    Result := ExecuteDataCommand(Params,
+        function(AConnection: TFDConnection; AUserID: Integer): Integer
+        var
+            Repo: TSnippetRepository;
+            Parsed: TStructuredQuery;
+            Snippets: TArray<TSnippetDTO>;
+        begin
+            Repo := TSnippetRepository.Create(AConnection);
+            try
+                Parsed := TQueryLanguageParser.Parse(QueryText);
+                if Parsed.IsEmpty then
+                    Snippets := nil
+                else if Parsed.HasStructuredFilters then
+                    Snippets := Repo.SearchAdvanced(Parsed, Params.UseFTS, AUserID)
+                else if Params.UseFTS then
+                    Snippets := Repo.SearchByMaskFTS(QueryText, AUserID)
+                else
+                    Snippets := Repo.SearchByMaskSimple(QueryText, AUserID);
+
+                // -limit ограничивает число результатов (0 = без ограничения)
+                if (Params.Limit > 0) and (Length(Snippets) > Params.Limit) then
+                    SetLength(Snippets, Params.Limit);
+
+                ConsoleWrite(SnippetsToJson(Snippets, True));
+            finally
+                Repo.Free;
+            end;
+            Result := MIGRATE_EXIT_OK;
+        end);
+end;
+
+function ExecuteExportCommand(const Params: TCmdLineParams): Integer;
+var
+    ExportFile: string;
+begin
+    ExportFile := ExpandFileName(Params.ExportPath);
+
+    Result := ExecuteDataCommand(Params,
+        function(AConnection: TFDConnection; AUserID: Integer): Integer
+        var
+            Repo: TSnippetRepository;
+            Snippets: TArray<TSnippetDTO>;
+            Root: TJSONObject;
+            Arr: TJSONArray;
+            Obj: TJSONObject;
+            I, J: Integer;
+        begin
+            Repo := TSnippetRepository.Create(AConnection);
+            try
+                Snippets := Repo.GetAll(AUserID);
+            finally
+                Repo.Free;
+            end;
+
+            Root := TJSONObject.Create;
+            try
+                Arr := TJSONArray.Create;
+                Root.AddPair('snippets', Arr);
+                for I := 0 to High(Snippets) do
+                begin
+                    Obj := TJSONObject.Create;
+                    Arr.AddElement(Obj);
+                    Obj.AddPair('id', TJSONNumber.Create(Snippets[I].ID));
+                    Obj.AddPair('title', Snippets[I].Title);
+                    Obj.AddPair('content', Snippets[I].Content);
+                    Obj.AddPair('comment', Snippets[I].Comment);
+                    Obj.AddPair('language', Snippets[I].Language);
+                    Obj.AddPair('categoryId', TJSONNumber.Create(Snippets[I].CategoryID));
+                    Obj.AddPair('createdAt', TJSONNumber.Create(Snippets[I].CreatedAt));
+                    Obj.AddPair('updatedAt', TJSONNumber.Create(Snippets[I].UpdatedAt));
+                    Obj.AddPair('tags', TJSONArray.Create);
+                    for J := 0 to High(Snippets[I].Tags) do
+                        TJSONArray(Obj.GetValue('tags')).Add(Snippets[I].Tags[J].Name);
+                end;
+                Root.AddPair('format', 'ssk-cli-export');
+                Root.AddPair('version', TJSONNumber.Create(1));
+                Root.AddPair('generator', 'SSHSnippetsKeeper');
+                Root.AddPair('exportedAt', TJSONNumber.Create(
+                    DateTimeToUnix(Now, False)));
+
+                try
+                    TFile.WriteAllText(ExportFile, Root.ToJSON, TEncoding.UTF8);
+                    ConsoleWrite(TUIStateLoader.GetMessage('CmdLine.ExportDone',
+                        [ExportFile, IntToStr(Length(Snippets))]));
+                except
+                    on E: Exception do
+                    begin
+                        ConsoleWrite(TUIStateLoader.GetMessage('CmdLine.ExportFailed',
+                            [E.Message]));
+                        Exit(MIGRATE_EXIT_FAILED);
+                    end;
+                end;
+            finally
+                Root.Free;
+            end;
+            Result := MIGRATE_EXIT_OK;
+        end);
+end;
+
 function ExecuteHelpCommand: Integer;
 begin
     ConsoleWrite(TUIStateLoader.GetMessage('CmdLine.HelpTitle'));
@@ -1082,6 +1650,14 @@ begin
         Exit(ExecuteHelpCommand);
     if Params.Version then
         Exit(ExecuteVersionCommand);
+    if Params.Doctor then
+        Exit(ExecuteDoctorCommand(Params));
+    if Params.List then
+        Exit(ExecuteListCommand(Params));
+    if Params.SearchQuery <> '' then
+        Exit(ExecuteSearchCommand(Params));
+    if Params.ExportPath <> '' then
+        Exit(ExecuteExportCommand(Params));
     if Params.NewDB <> '' then
         Exit(ExecuteNewDbCommand(Params));
     if Params.Migrate then

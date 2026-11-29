@@ -87,7 +87,8 @@ const
       '"TerminalChooserPreviewVisible":false,"TerminalChooserWidth":0,"TerminalChooserHeight":0,' +
       '"TerminalChooserPreviewHeight":0,"SecurityScanStrict":false,' +
       '"SecurityBackgroundScanEnabled":false,"SecurityBackgroundScanIntervalMinutes":0,' +
-      '"SecurityBackgroundScanDefined":false,"DbLauncherShowMode":"","DbLauncherDefined":false}';
+      '"SecurityBackgroundScanDefined":false,"DbLauncherShowMode":"","DbLauncherDefined":false,' +
+      '"Local":{"TimeoutMs":0,"MaxOutputBytes":0,"Mode":"","Defined":false}}';
 
 { TJsonSerializerTests }
 

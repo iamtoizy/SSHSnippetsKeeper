@@ -10,6 +10,7 @@ uses
     Tests.EpochService in 'Tests.EpochService.pas',
     Tests.PunycodeService in 'Tests.PunycodeService.pas',
     Tests.CmdLine in 'Tests.CmdLine.pas',
+    Tests.ConsoleCommands in 'Tests.ConsoleCommands.pas',
     Tests.PasswordService in 'Tests.PasswordService.pas',
     Tests.MacroEngine in 'Tests.MacroEngine.pas',
     Tests.MacroCounters in 'Tests.MacroCounters.pas',
@@ -69,6 +70,7 @@ begin
     try
         TDUnitX.RegisterTestFixture(TEpochServiceTests);
         TDUnitX.RegisterTestFixture(TCmdLineTests);
+        TDUnitX.RegisterTestFixture(TConsoleCommandsTests);
         TDUnitX.RegisterTestFixture(TPasswordServiceTests);
         TDUnitX.RegisterTestFixture(TMacroEngineTests);
         TDUnitX.RegisterTestFixture(TMacroCountersTests);
@@ -113,12 +115,15 @@ begin
         TDUnitX.RegisterTestFixture(TMacroThreadTests);
         TDUnitX.RegisterTestFixture(TRunCmdCommandTests);
         TDUnitX.RegisterTestFixture(THelpersShortenDbPathTests);
+        TDUnitX.RegisterTestFixture(THelpersLocalJsonTests);
         TDUnitX.RegisterTestFixture(TSettingsDpapiTests);
         TDUnitX.RegisterTestFixture(TSettingsManagerTests);
         TDUnitX.RegisterTestFixture(TCompletionEngineTests);
         TDUnitX.RegisterTestFixture(TSettingsDbSecurityTests);
         TDUnitX.RegisterTestFixture(TSettingsRecentDatabasesTests);
         TDUnitX.RegisterTestFixture(TSettingsDbLauncherTests);
+        TDUnitX.RegisterTestFixture(TSettingsLocalTests);
+        TDUnitX.RegisterTestFixture(TSettingsFormDFMTests);
         TDUnitX.RegisterTestFixture(TDbCryptoPbkdf2Tests);
         TDUnitX.RegisterTestFixture(TDbCryptoGcmTests);
         TDUnitX.RegisterTestFixture(TDbCryptoKeyFileTests);

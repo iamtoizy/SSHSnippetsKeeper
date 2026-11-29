@@ -29,6 +29,15 @@ type
         procedure SingleDir_Long_ReturnsThatDir;
     end;
 
+    [TestFixture]
+    THelpersLocalJsonTests = class(TObject)
+    public
+        [Test]
+        procedure CompactJsonOutput_Multiline_BecomesSingleLine;
+        [Test]
+        procedure CompactJsonOutput_Invalid_Throws;
+    end;
+
 implementation
 
 uses
@@ -83,6 +92,29 @@ var
 begin
     Dir := 'C:\' + StringOfChar('d', 80);
     Assert.AreEqual(Dir, ShortenDbPath(Dir + '\snippets.sqlite'));
+end;
+
+{ THelpersLocalJsonTests }
+
+procedure THelpersLocalJsonTests.CompactJsonOutput_Multiline_BecomesSingleLine;
+var
+    Json: string;
+begin
+    Json := CompactJsonOutput('{' + sLineBreak +
+        '  "host": "srv01",' + sLineBreak +
+        '  "port": 22' + sLineBreak +
+        '}');
+    Assert.IsFalse(Json.Contains(sLineBreak));
+    Assert.AreEqual('{"host":"srv01","port":22}', Json);
+end;
+
+procedure THelpersLocalJsonTests.CompactJsonOutput_Invalid_Throws;
+begin
+    Assert.WillRaise(
+        procedure
+        begin
+            CompactJsonOutput('not json');
+        end);
 end;
 
 end.

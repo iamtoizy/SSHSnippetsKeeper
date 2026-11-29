@@ -8,7 +8,8 @@ uses
     SecurityReport,
     Core.Entities.Snippet,
     Core.Interfaces.Settings,
-    Common.JsonSerializer
+    Common.JsonSerializer,
+    Common.Localization
     ;
 
 type
@@ -104,7 +105,24 @@ type
         [Test]
         procedure EnvFile_Multiline_MultipleSecrets_Offsets;
         [Test]
-        procedure SshpassPassword_NotFlagged_KnownLimitation;
+        [Test]
+        procedure SshpassPassword_Detected;
+        [Test]
+        procedure SshpassPlaceholders_NotFlagged;
+        [Test]
+        procedure KubeConfigToken_Detected;
+        [Test]
+        procedure KubeConfigPlaceholders_NotFlagged;
+        [Test]
+        procedure AWSProfileSecret_Detected;
+        [Test]
+        procedure AWSProfilePlaceholder_NotFlagged;
+        [Test]
+        procedure DockerConfigAuth_Detected;
+        [Test]
+        procedure DockerLoginPassword_Detected;
+        [Test]
+        procedure DockerPlaceholders_NotFlagged;
     end;
 
 implementation
@@ -639,18 +657,148 @@ begin
     Assert.AreEqual(Pos('DB_PASSWORD', Text) - 1 + 3, Ranges[2].StartOffset);
 end;
 
-procedure TSecurityRealWorldTests.SshpassPassword_NotFlagged_KnownLimitation;
+procedure TSecurityRealWorldTests.SshpassPassword_Detected;
+var
+    Scanner: ISecurityScanner;
+    Text, Reason: string;
+    Ranges: TArray<TSecretRange>;
+begin
+    Scanner := TSecurityScanner.Create;
+    Text := 'sshpass -p ''Hunt3r2Secret!'' scp -r /data backup@10.0.0.5:/srv';
+
+    Assert.IsTrue(Scanner.HasSensitiveData(Text, Reason));
+    Assert.AreEqual(
+        TUIStateLoader.GetMessage('Security.DenyReason.SshpassPassword'), Reason);
+    Ranges := Scanner.FindSensitiveRanges(Text);
+    Assert.AreEqual(1, Integer(Length(Ranges)));
+    Assert.AreEqual(Pos('sshpass', Text) - 1, Ranges[0].StartOffset);
+end;
+
+procedure TSecurityRealWorldTests.SshpassPlaceholders_NotFlagged;
+var
+    Scanner: ISecurityScanner;
+    Reason: string;
+begin
+    Scanner := TSecurityScanner.Create;
+
+    Assert.IsFalse(Scanner.HasSensitiveData(
+        'sshpass -p ''<password>'' scp file host:/tmp', Reason));
+    Assert.IsFalse(Scanner.HasSensitiveData(
+        'sshpass -p "$PASS" scp file host:/tmp', Reason));
+    Assert.IsFalse(Scanner.HasSensitiveData(
+        'sshpass -p password scp file host:/tmp', Reason));
+    Assert.IsFalse(Scanner.HasSensitiveData(
+        'sshpass -f /etc/passwd scp file host:/tmp', Reason));
+end;
+
+procedure TSecurityRealWorldTests.KubeConfigToken_Detected;
+var
+    Scanner: ISecurityScanner;
+    Text, Reason: string;
+    Ranges: TArray<TSecretRange>;
+begin
+    Scanner := TSecurityScanner.Create;
+    Text := 'apiVersion: v1' + sLineBreak +
+        'users:' + sLineBreak +
+        '  - name: admin' + sLineBreak +
+        '    token: ZXlvU2VjcmV0VG9rZW4xMjM0NTY3ODkw';
+
+    Assert.IsTrue(Scanner.HasSensitiveData(Text, Reason));
+    Assert.AreEqual(
+        TUIStateLoader.GetMessage('Security.DenyReason.KubeConfigToken'), Reason);
+    Ranges := Scanner.FindSensitiveRanges(Text);
+    Assert.IsTrue(Length(Ranges) >= 1);
+    // Паттерн захватывает и ведущие пробелы строки
+    Assert.AreEqual(Pos('    token:', Text) - 1, Ranges[0].StartOffset);
+end;
+
+procedure TSecurityRealWorldTests.KubeConfigPlaceholders_NotFlagged;
+var
+    Scanner: ISecurityScanner;
+    Reason: string;
+begin
+    Scanner := TSecurityScanner.Create;
+
+    Assert.IsFalse(Scanner.HasSensitiveData('token: <token>', Reason));
+    Assert.IsFalse(Scanner.HasSensitiveData('token: ${KUBE_TOKEN}', Reason));
+    Assert.IsFalse(Scanner.HasSensitiveData('token: ""', Reason));
+    Assert.IsFalse(Scanner.HasSensitiveData(
+        'client-key-data: "${CLIENT_KEY}"', Reason));
+end;
+
+procedure TSecurityRealWorldTests.AWSProfileSecret_Detected;
+var
+    Scanner: ISecurityScanner;
+    Text, Reason: string;
+    Ranges: TArray<TSecretRange>;
+begin
+    Scanner := TSecurityScanner.Create;
+    Text := 'aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY';
+
+    Assert.IsTrue(Scanner.HasSensitiveData(Text, Reason));
+    Assert.AreEqual(
+        TUIStateLoader.GetMessage('Security.DenyReason.AWSProfileSecret'), Reason);
+    Ranges := Scanner.FindSensitiveRanges(Text);
+    Assert.IsTrue(Length(Ranges) >= 1);
+    Assert.AreEqual(Pos('aws_secret_access_key', Text) - 1, Ranges[0].StartOffset);
+end;
+
+procedure TSecurityRealWorldTests.AWSProfilePlaceholder_NotFlagged;
+var
+    Scanner: ISecurityScanner;
+    Reason: string;
+begin
+    Scanner := TSecurityScanner.Create;
+
+    Assert.IsFalse(Scanner.HasSensitiveData(
+        'aws_secret_access_key = YOUR_SECRET_ACCESS_KEY', Reason));
+    Assert.IsFalse(Scanner.HasSensitiveData(
+        'aws_secret_access_key = <secret>', Reason));
+end;
+
+procedure TSecurityRealWorldTests.DockerConfigAuth_Detected;
+var
+    Scanner: ISecurityScanner;
+    Text, Reason: string;
+    Ranges: TArray<TSecretRange>;
+begin
+    Scanner := TSecurityScanner.Create;
+    Text := '{"auths":{"registry.example.com":' +
+        '{"auth":"dG9rZW46c2VjcmV0MTIzNDU2Nzg5MA=="}}}';
+
+    Assert.IsTrue(Scanner.HasSensitiveData(Text, Reason));
+    Assert.AreEqual(
+        TUIStateLoader.GetMessage('Security.DenyReason.DockerConfigCredentials'),
+        Reason);
+    Ranges := Scanner.FindSensitiveRanges(Text);
+    Assert.IsTrue(Length(Ranges) >= 1);
+    Assert.AreEqual(Pos('"auth"', Text) - 1, Ranges[0].StartOffset);
+end;
+
+procedure TSecurityRealWorldTests.DockerLoginPassword_Detected;
 var
     Scanner: ISecurityScanner;
     Text, Reason: string;
 begin
-    Text := 'sshpass -p ''Hunt3r2Secret!'' scp -r /data backup@10.0.0.5:/srv';
+    Scanner := TSecurityScanner.Create;
+    Text := 'docker login -u deploy -p ''S3cr3tPass!'' registry.example.com';
 
-    // Задокументированное ограничение: пароль в аргументе sshpass не содержит
-    // ключевых слов password/token, короче 16 символов и в терпимом режиме
-    // разорван спецсимволами - не ловится ни в одном режиме
-    Assert.IsFalse(TSecurityScanner.Create.HasSensitiveData(Text, Reason));
-    Assert.IsFalse(TSecurityScanner.Create(scanStrict).HasSensitiveData(Text, Reason));
+    Assert.IsTrue(Scanner.HasSensitiveData(Text, Reason));
+    Assert.AreEqual(
+        TUIStateLoader.GetMessage('Security.DenyReason.DockerConfigCredentials'),
+        Reason);
+end;
+
+procedure TSecurityRealWorldTests.DockerPlaceholders_NotFlagged;
+var
+    Scanner: ISecurityScanner;
+    Reason: string;
+begin
+    Scanner := TSecurityScanner.Create;
+
+    Assert.IsFalse(Scanner.HasSensitiveData('docker login --password-stdin', Reason));
+    Assert.IsFalse(Scanner.HasSensitiveData('{"auth":"<base64>"}', Reason));
+    Assert.IsFalse(Scanner.HasSensitiveData('{"auth":"${DOCKER_AUTH}"}', Reason));
 end;
 
 end.

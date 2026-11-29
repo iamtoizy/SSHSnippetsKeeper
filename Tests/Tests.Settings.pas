@@ -72,6 +72,8 @@ type
         procedure HistoryPaths_WeightsAndLimitsAreIndependent;
         [Test]
         procedure HistoryPaths_LoadLegacyAndRoundtripSources;
+        [Test]
+        procedure Template_ContainsLocalDefaults;
     end;
 
     [TestFixture]
@@ -150,6 +152,24 @@ type
     end;
 
     [TestFixture]
+    TSettingsLocalTests = class(TObject)
+    public
+        [Test]
+        procedure Load_MissingLocalNode_RestoresDefaults;
+        [Test]
+        procedure Load_BrokenLocalValues_FallBackToDefaults;
+        [Test]
+        procedure SaveLoad_Roundtrip_PreservesLocalOptions;
+    end;
+
+    [TestFixture]
+    TSettingsFormDFMTests = class(TObject)
+    public
+        [Test]
+        procedure CreateDestroy_LoadsDFM;
+    end;
+
+    [TestFixture]
     TSettingsRecentDatabasesTests = class(TObject)
     private
         function SettingsPath: string;
@@ -185,8 +205,10 @@ uses
     Common.Helpers,
     Data.Database.Security,
     Common.JsonSerializer,
+    SettingsFormUI,
     System.Classes,
     System.IOUtils,
+    System.JSON,
     System.NetEncoding
     ;
 
@@ -622,6 +644,27 @@ begin
     Assert.AreEqual(1, Integer(Length(S.HistoryArchiveDests)));
     Assert.AreEqual('backup.zip', S.HistoryArchiveDests[0].Value);
     Assert.AreEqual(4, S.HistoryArchiveDests[0].UseCount);
+end;
+
+procedure TSettingsManagerTests.Template_ContainsLocalDefaults;
+var
+    Root: TJSONObject;
+    Local: TJSONObject;
+begin
+    Root := TJSONObject.ParseJSONValue(
+        TFile.ReadAllText(TemplatePath, TEncoding.UTF8)) as TJSONObject;
+    try
+        Assert.IsNotNull(Root.GetValue('Local'));
+        Assert.IsTrue(Root.GetValue('Local') is TJSONObject);
+        Local := Root.GetValue('Local') as TJSONObject;
+        Assert.AreEqual(DEFAULT_LOCAL_TIMEOUT_MS, Local.GetValue<Integer>('TimeoutMs'));
+        Assert.AreEqual(DEFAULT_LOCAL_MAX_OUTPUT_BYTES,
+            Local.GetValue<Integer>('MaxOutputBytes'));
+        Assert.AreEqual(LOCAL_MODE_STDOUT, Local.GetValue<string>('Mode'));
+        Assert.IsTrue(Local.GetValue<Boolean>('Defined'));
+    finally
+        Root.Free;
+    end;
 end;
 
 procedure TSettingsManagerTests.Load_InvalidAllowedApplications_DropsInvalidItems;
@@ -1380,6 +1423,87 @@ begin
     M.Load;
     Assert.AreEqual(LAUNCHER_SHOW_ALWAYS, M.Data.DbLauncherShowMode);
     M := nil;
+end;
+
+{ TSettingsLocalTests }
+
+procedure TSettingsLocalTests.Load_MissingLocalNode_RestoresDefaults;
+var
+    M: ISettingsManager;
+    S: TAppSettings;
+    Path: string;
+begin
+    Path := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'settings.json');
+    SafeDeleteIfPresent(Path);
+    TFile.WriteAllText(Path, '{"CurrentLanguage":"en"}', TEncoding.UTF8);
+
+    M := TSettingsManager.Create;
+    M.Load;
+    S := M.Data;
+    Assert.IsTrue(S.Local.Defined);
+    Assert.AreEqual(DEFAULT_LOCAL_TIMEOUT_MS, S.Local.TimeoutMs);
+    Assert.AreEqual(DEFAULT_LOCAL_MAX_OUTPUT_BYTES, S.Local.MaxOutputBytes);
+    Assert.AreEqual(LOCAL_MODE_STDOUT, S.Local.Mode);
+    M := nil;
+end;
+
+procedure TSettingsLocalTests.Load_BrokenLocalValues_FallBackToDefaults;
+var
+    M: ISettingsManager;
+    S: TAppSettings;
+    Path: string;
+begin
+    Path := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'settings.json');
+    SafeDeleteIfPresent(Path);
+    TFile.WriteAllText(Path, '{"Local":{"TimeoutMs":1,"MaxOutputBytes":99999999,' +
+        '"Mode":"sometimes","Defined":true}}', TEncoding.UTF8);
+
+    M := TSettingsManager.Create;
+    M.Load;
+    S := M.Data;
+    Assert.AreEqual(DEFAULT_LOCAL_TIMEOUT_MS, S.Local.TimeoutMs);
+    Assert.AreEqual(DEFAULT_LOCAL_MAX_OUTPUT_BYTES, S.Local.MaxOutputBytes);
+    Assert.AreEqual(LOCAL_MODE_STDOUT, S.Local.Mode);
+    M := nil;
+end;
+
+procedure TSettingsLocalTests.SaveLoad_Roundtrip_PreservesLocalOptions;
+var
+    M: ISettingsManager;
+    S: TAppSettings;
+begin
+    M := TSettingsManager.Create;
+    S := M.Data;
+    S.Local.TimeoutMs := 5000;
+    S.Local.MaxOutputBytes := 131072;
+    S.Local.Mode := LOCAL_MODE_STDERR;
+    S.Local.Defined := True;
+    M.Data := S;
+    M.Save;
+    M := nil;
+
+    M := TSettingsManager.Create;
+    M.Load;
+    S := M.Data;
+    Assert.AreEqual(5000, S.Local.TimeoutMs);
+    Assert.AreEqual(131072, S.Local.MaxOutputBytes);
+    Assert.AreEqual(LOCAL_MODE_STDERR, S.Local.Mode);
+    M := nil;
+end;
+
+{ TSettingsFormDFMTests }
+
+procedure TSettingsFormDFMTests.CreateDestroy_LoadsDFM;
+var
+    Form: TSettingsForm;
+begin
+    Form := TSettingsForm.Create(nil);
+    try
+        Assert.IsNotNull(Form.lvNav);
+        Assert.AreEqual(7, Form.pcSettings.PageCount);
+    finally
+        Form.Free;
+    end;
 end;
 
 { TSettingsRecentDatabasesTests }

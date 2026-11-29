@@ -8,7 +8,7 @@ uses
     ;
 
 type
-    TQueryDateField = (qdfCreated, qdfUpdated);
+    TQueryDateField = (qdfCreated, qdfUpdated, qdfLastRun);
     TQueryDateOp = (qdoEqual, qdoGreater, qdoGreaterEqual, qdoLess, qdoLessEqual);
 
     // Границы окна даты: EpochFrom - включительно, EpochTo - исключительно
@@ -17,6 +17,13 @@ type
         Op: TQueryDateOp;
         EpochFrom: Int64;
         EpochTo: Int64;
+    end;
+
+    // Числовой фильтр (сейчас только exec_count): оператор из того же набора,
+    // Value - целое число, записанное после имени поля без двоеточия
+    TQueryNumberFilter = record
+        Op: TQueryDateOp;
+        Value: Int64;
     end;
 
     TStructuredQuery = record
@@ -34,6 +41,7 @@ type
         BareWords: TArray<string>;
         BarePhrases: TArray<string>;
         DateFilters: TArray<TQueryDateFilter>;
+        NumberFilters: TArray<TQueryNumberFilter>;
         OnlyFavorites: Boolean;
         ExcludeFavorites: Boolean;
         function HasStructuredFilters: Boolean;
@@ -52,8 +60,12 @@ uses
     ;
 
 const
-    KnownPrefixes: array [0..7] of string =
-        ('tag', 'cat', 'title', 'comment', 'lang', 'content', 'created', 'updated');
+    KnownPrefixes: array [0..8] of string =
+        ('tag', 'cat', 'title', 'comment', 'lang', 'content', 'created', 'updated',
+         'last_run');
+
+    // exec_count<>число: префикс без двоеточия, разбирается до KnownPrefixes
+    ExecCountPrefix = 'exec_count';
 
 { TStructuredQuery }
 
@@ -73,7 +85,8 @@ begin
         or (Length(ExcludedWords) > 0)
         or (Length(ExcludedPhrases) > 0)
         or (Length(BarePhrases) > 0)
-        or (Length(DateFilters) > 0);
+        or (Length(DateFilters) > 0)
+        or (Length(NumberFilters) > 0);
 end;
 
 function TStructuredQuery.IsEmpty: Boolean;
@@ -238,14 +251,17 @@ end;
 class function TQueryLanguageParser.Parse(const Query: string): TStructuredQuery;
 var
     Tokens: TArray<string>;
-    Token, Prefix, Value: string;
+    Token, Prefix, Value, OpText: string;
     Tags, Categories, Titles, TitlePhrases: TList<string>;
     Comments, CommentPhrases, Contents, ContentPhrases: TList<string>;
     Languages, Excluded, ExcludedPhrases, Bare, BarePhrases: TList<string>;
     DateFilters: TList<TQueryDateFilter>;
+    NumberFilters: TList<TQueryNumberFilter>;
     DF: TQueryDateFilter;
+    NF: TQueryNumberFilter;
     ColonPos, PrefixIndex, I: Integer;
     IsKnown, HadQuote: Boolean;
+    OpChar: Char;
 begin
     Result := Default(TStructuredQuery);
     Tags := TList<string>.Create;
@@ -262,6 +278,7 @@ begin
     Bare := TList<string>.Create;
     BarePhrases := TList<string>.Create;
     DateFilters := TList<TQueryDateFilter>.Create;
+    NumberFilters := TList<TQueryNumberFilter>.Create;
     try
         Tokens := ExtractTokens(Query);
 
@@ -302,6 +319,44 @@ begin
                 Continue;
             end;
 
+            // exec_count>5 / >= / < / <= / = - без двоеточия, поэтому
+            // разбирается до обычного префиксного ветвления. Префикс без
+            // оператора (просто "exec_count") остаётся обычным словом.
+            if Length(Token) > Length(ExecCountPrefix) then
+                if LowerCase(Copy(Token, 1, Length(ExecCountPrefix))) = ExecCountPrefix then
+                begin
+                    OpChar := Token[Length(ExecCountPrefix) + 1];
+                    if CharInSet(OpChar, ['>', '<', '=']) then
+                    begin
+                        OpText := Copy(Token, Length(ExecCountPrefix) + 2, MaxInt);
+                        NF := Default(TQueryNumberFilter);
+                        if (OpChar = '>') and (Copy(OpText, 1, 1) = '=') then
+                        begin
+                            NF.Op := qdoGreaterEqual;
+                            OpText := Copy(OpText, 2, MaxInt);
+                        end
+                        else if (OpChar = '<') and (Copy(OpText, 1, 1) = '=') then
+                        begin
+                            NF.Op := qdoLessEqual;
+                            OpText := Copy(OpText, 2, MaxInt);
+                        end
+                        else if OpChar = '>' then
+                            NF.Op := qdoGreater
+                        else if OpChar = '<' then
+                            NF.Op := qdoLess
+                        else
+                            NF.Op := qdoEqual;
+
+                        if (OpText <> '') and IsDigits(OpText) then
+                        begin
+                            NF.Value := StrToInt64Def(OpText, -1);
+                            if NF.Value >= 0 then
+                                NumberFilters.Add(NF);
+                        end;
+                        Continue;
+                    end;
+                end;
+
             ColonPos := Pos(':', Token);
             IsKnown := False;
             PrefixIndex := -1;
@@ -331,13 +386,15 @@ begin
                         3: if HadQuote then CommentPhrases.Add(Value) else Comments.Add(Value);
                         4: Languages.Add(Value);
                         5: if HadQuote then ContentPhrases.Add(Value) else Contents.Add(Value);
-                        6, 7:
+                        6, 7, 8:
                             begin
                                 DF := Default(TQueryDateFilter);
-                                if PrefixIndex = 6 then
-                                    DF.Field := qdfCreated
+                                case PrefixIndex of
+                                    6: DF.Field := qdfCreated;
+                                    7: DF.Field := qdfUpdated;
                                 else
-                                    DF.Field := qdfUpdated;
+                                    DF.Field := qdfLastRun;
+                                end;
                                 DF.Op := qdoEqual;
                                 if Copy(Value, 1, 2) = '>=' then
                                 begin
@@ -396,6 +453,7 @@ begin
         Result.BareWords := Bare.ToArray;
         Result.BarePhrases := BarePhrases.ToArray;
         Result.DateFilters := DateFilters.ToArray;
+        Result.NumberFilters := NumberFilters.ToArray;
     finally
         Tags.Free;
         Categories.Free;
@@ -411,6 +469,7 @@ begin
         Bare.Free;
         BarePhrases.Free;
         DateFilters.Free;
+        NumberFilters.Free;
     end;
 end;
 

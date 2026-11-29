@@ -47,6 +47,7 @@ type
     end;
 
     TSettingsForm = class(TBaseForm)
+        lvNav: TListView;
         pcSettings: TPageControl;
         tsHotkeys: TTabSheet;
         pBottom: TPanel;
@@ -81,6 +82,14 @@ type
         cbAutoExport: TCheckBox;
         lbAutoExportInterval: TLabel;
         cbAutoExportInterval: TComboBox;
+        tsLocal: TTabSheet;
+        gbLocal: TGroupBox;
+        lbLocalTimeout: TLabel;
+        cbLocalTimeout: TComboBox;
+        lbLocalMaxOutput: TLabel;
+        cbLocalMaxOutput: TComboBox;
+        lbLocalMode: TLabel;
+        cbLocalMode: TComboBox;
         cbTagsMatchAll: TCheckBox;
         cbSecurityStrict: TCheckBox;
         tsSecurity: TTabSheet;
@@ -171,6 +180,7 @@ type
         procedure chkDbEncryptClick(Sender: TObject);
         procedure cbDbModeSelect(Sender: TObject);
         procedure bDbProfilesClick(Sender: TObject);
+        procedure lvNavChange(Sender: TObject);
     private
         FLocalActions: TDictionary<string, TActionHotkeyInfo>;
         FHotkeyData: TObjectList<THotkeyViewData>;
@@ -190,6 +200,7 @@ type
         FDbBusy: Boolean;
         FPendingRememberKey: Boolean;
         FCounterHeaders: TDictionary<Integer, TSnippetHeaderDTO>;
+        FNavUpdating: Boolean;
         // Настройки открываются заново при каждом ExecuteModal: состояние
         // вкладки Counters живёт между экземплярами формы, чтобы «обратно»
         // возвращало пользователя туда, откуда он ушёл.
@@ -198,6 +209,7 @@ type
         // Результат живёт после освобождения формы (ExecuteModal её.destroy).
         class var FNavigateToSnippetID: Integer;
         procedure LoadSettingsToUI;
+        procedure FillNavigationList;
         procedure PopulateHotkeysList(const FilterText: string = '');
         procedure PopulateApplicationsList;
         procedure PopulateCountersList;
@@ -223,6 +235,13 @@ type
         procedure FillAutoExportIntervalCombo;
         function AutoExportIntervalToIndex(AMinutes: Integer): Integer;
         function IndexToAutoExportInterval(AIndex: Integer): Integer;
+        procedure FillLocalCombos;
+        function LocalTimeoutToIndex(AMs: Integer): Integer;
+        function LocalIndexToTimeout(AIndex: Integer): Integer;
+        function LocalBytesToIndex(ABytes: Integer): Integer;
+        function LocalIndexToBytes(AIndex: Integer): Integer;
+        function LocalModeToIndex(const AMode: string): Integer;
+        function LocalIndexToMode(AIndex: Integer): string;
         function TryNormalizeAppName(var AName: string; const AIgnoreExisting: string): Boolean;
         function GetAppProfile(const AExeName: string): TAllowedApplicationsItem;
         procedure UpdateProfileButtonState;
@@ -237,6 +256,7 @@ type
         procedure DoInitialize; override;
         procedure DoStyleRecreated; override;
     public
+        procedure ApplyLanguage; override;
         constructor Create(AOwner: TComponent); override;
         destructor Destroy; override;
         class property LastNavigateSnippetID: Integer read FNavigateToSnippetID;
@@ -303,6 +323,61 @@ begin
     pEditor.Enabled := False;
     LoadSettingsToUI;
     PopulateCountersList;
+    FillNavigationList;
+end;
+
+procedure TSettingsForm.FillNavigationList;
+var
+    I: Integer;
+    Page: TTabSheet;
+    Item: TListItem;
+begin
+    if FNavUpdating then
+        Exit;
+
+    FNavUpdating := True;
+    try
+        lvNav.Items.BeginUpdate;
+        try
+            lvNav.Items.Clear;
+            for I := 0 to pcSettings.PageCount - 1 do
+            begin
+                Page := pcSettings.Pages[I];
+                Item := lvNav.Items.Add;
+                Item.Caption := Page.Caption;
+            end;
+        finally
+            lvNav.Items.EndUpdate;
+        end;
+
+        if pcSettings.ActivePage = nil then
+            pcSettings.ActivePage := pcSettings.Pages[0];
+        if (pcSettings.ActivePage <> nil) and
+            (pcSettings.ActivePage.PageIndex < lvNav.Items.Count) then
+            lvNav.ItemIndex := pcSettings.ActivePage.PageIndex;
+    finally
+        FNavUpdating := False;
+    end;
+end;
+
+procedure TSettingsForm.lvNavChange(Sender: TObject);
+begin
+    if FNavUpdating then
+        Exit;
+
+    if (lvNav.ItemIndex >= 0) and (lvNav.ItemIndex < pcSettings.PageCount) then
+        pcSettings.ActivePage := pcSettings.Pages[lvNav.ItemIndex];
+end;
+
+procedure TSettingsForm.ApplyLanguage;
+var
+    SavedIndex: Integer;
+begin
+    SavedIndex := lvNav.ItemIndex;
+    inherited ApplyLanguage;
+    FillNavigationList;
+    if (SavedIndex >= 0) and (SavedIndex < lvNav.Items.Count) then
+        lvNav.ItemIndex := SavedIndex;
 end;
 
 procedure TSettingsForm.LoadSettingsToUI;
@@ -344,6 +419,13 @@ begin
     cbAutoExport.Checked := Setts.AutoExportEnabled;
     cbAutoExportInterval.ItemIndex := AutoExportIntervalToIndex(Setts.AutoExportIntervalMinutes);
     // --------------------------------------
+
+    // --- Локальные команды {LOCAL} ---
+    FillLocalCombos;
+    cbLocalTimeout.ItemIndex := LocalTimeoutToIndex(Setts.Local.TimeoutMs);
+    cbLocalMaxOutput.ItemIndex := LocalBytesToIndex(Setts.Local.MaxOutputBytes);
+    cbLocalMode.ItemIndex := LocalModeToIndex(Setts.Local.Mode);
+    // ---------------------------------
 
     cbTagsMatchAll.Checked := Setts.TagsMatchAll;
     cbSecurityStrict.Checked := Setts.SecurityScanStrict;
@@ -661,7 +743,10 @@ procedure TSettingsForm.RememberCountersState;
 var
     Data: TCounterRowData;
 begin
-    FLastActiveTabIndex := pcSettings.ActivePageIndex;
+    if pcSettings.ActivePage <> nil then
+        FLastActiveTabIndex := pcSettings.ActivePage.PageIndex
+    else
+        FLastActiveTabIndex := 0;
     FLastCounterID := 0;
     if (lvCounters.Selected <> nil) and Assigned(lvCounters.Selected.Data) then
     begin
@@ -887,6 +972,110 @@ begin
         Result := 5
     else
         Result := AUTOEXPORT_INTERVAL_MINUTES[AIndex];
+end;
+
+const
+    // Значения комбобоксов {LOCAL}. Неизвестные значения из settings.json
+    // показываются как дефолтные, как и у остальных интервалов в форме
+    LOCAL_TIMEOUT_MS: array [0..7] of Integer =
+        (1000, 5000, 10000, 30000, 60000, 120000, 300000, 600000);
+    LOCAL_TIMEOUT_KEYS: array [0..7] of string =
+        ('1s', '5s', '10s', '30s', '1m', '2m', '5m', '10m');
+    LOCAL_OUTPUT_BYTES: array [0..7] of Integer =
+        (65536, 131072, 262144, 524288, 1048576, 2097152, 5242880, 10485760);
+    LOCAL_OUTPUT_KEYS: array [0..7] of string =
+        ('64k', '128k', '256k', '512k', '1m', '2m', '5m', '10m');
+    LOCAL_MODES: array [0..2] of string =
+        (LOCAL_MODE_STDOUT, LOCAL_MODE_STDERR, LOCAL_MODE_JSON);
+    LOCAL_MODE_KEYS: array [0..2] of string = ('Stdout', 'Stderr', 'Json');
+
+procedure TSettingsForm.FillLocalCombos;
+var
+    I: Integer;
+begin
+    cbLocalTimeout.Items.BeginUpdate;
+    try
+        cbLocalTimeout.Items.Clear;
+        for I := Low(LOCAL_TIMEOUT_MS) to High(LOCAL_TIMEOUT_MS) do
+            cbLocalTimeout.Items.Add(TUIStateLoader.GetMessage(
+                'Settings.LocalTimeout' + LOCAL_TIMEOUT_KEYS[I]));
+    finally
+        cbLocalTimeout.Items.EndUpdate;
+    end;
+
+    cbLocalMaxOutput.Items.BeginUpdate;
+    try
+        cbLocalMaxOutput.Items.Clear;
+        for I := Low(LOCAL_OUTPUT_BYTES) to High(LOCAL_OUTPUT_BYTES) do
+            cbLocalMaxOutput.Items.Add(TUIStateLoader.GetMessage(
+                'Settings.LocalOutput' + LOCAL_OUTPUT_KEYS[I]));
+    finally
+        cbLocalMaxOutput.Items.EndUpdate;
+    end;
+
+    cbLocalMode.Items.BeginUpdate;
+    try
+        cbLocalMode.Items.Clear;
+        for I := Low(LOCAL_MODES) to High(LOCAL_MODES) do
+            cbLocalMode.Items.Add(TUIStateLoader.GetMessage(
+                'Settings.LocalMode' + LOCAL_MODE_KEYS[I]));
+    finally
+        cbLocalMode.Items.EndUpdate;
+    end;
+end;
+
+function TSettingsForm.LocalTimeoutToIndex(AMs: Integer): Integer;
+var
+    I: Integer;
+begin
+    Result := 3; // Неизвестное значение - дефолт (30 с)
+    for I := Low(LOCAL_TIMEOUT_MS) to High(LOCAL_TIMEOUT_MS) do
+        if LOCAL_TIMEOUT_MS[I] = AMs then
+            Exit(I);
+end;
+
+function TSettingsForm.LocalIndexToTimeout(AIndex: Integer): Integer;
+begin
+    if (AIndex < Low(LOCAL_TIMEOUT_MS)) or (AIndex > High(LOCAL_TIMEOUT_MS)) then
+        Result := DEFAULT_LOCAL_TIMEOUT_MS
+    else
+        Result := LOCAL_TIMEOUT_MS[AIndex];
+end;
+
+function TSettingsForm.LocalBytesToIndex(ABytes: Integer): Integer;
+var
+    I: Integer;
+begin
+    Result := 0; // Неизвестное значение - дефолт (64 KiB)
+    for I := Low(LOCAL_OUTPUT_BYTES) to High(LOCAL_OUTPUT_BYTES) do
+        if LOCAL_OUTPUT_BYTES[I] = ABytes then
+            Exit(I);
+end;
+
+function TSettingsForm.LocalIndexToBytes(AIndex: Integer): Integer;
+begin
+    if (AIndex < Low(LOCAL_OUTPUT_BYTES)) or (AIndex > High(LOCAL_OUTPUT_BYTES)) then
+        Result := DEFAULT_LOCAL_MAX_OUTPUT_BYTES
+    else
+        Result := LOCAL_OUTPUT_BYTES[AIndex];
+end;
+
+function TSettingsForm.LocalModeToIndex(const AMode: string): Integer;
+var
+    I: Integer;
+begin
+    Result := 0; // Неизвестное значение - дефолт (stdout)
+    for I := Low(LOCAL_MODES) to High(LOCAL_MODES) do
+        if LOCAL_MODES[I] = AMode then
+            Exit(I);
+end;
+
+function TSettingsForm.LocalIndexToMode(AIndex: Integer): string;
+begin
+    if (AIndex < Low(LOCAL_MODES)) or (AIndex > High(LOCAL_MODES)) then
+        Result := LOCAL_MODE_STDOUT
+    else
+        Result := LOCAL_MODES[AIndex];
 end;
 
 procedure TSettingsForm.UpdateBackupLastCopyLabel;
@@ -2161,8 +2350,9 @@ begin
     DoInitialize;
     CaptureSnapshot;
 
-    if (FStyleSavedPage <> nil) and FStyleSavedPage.TabVisible then
+    if (FStyleSavedPage <> nil) and (FStyleSavedPage.PageControl = pcSettings) then
         pcSettings.ActivePage := FStyleSavedPage;
+    FillNavigationList;
 
     if (FStyleSavedFocus <> nil) and FStyleSavedFocus.CanFocus then
         ActiveControl := FStyleSavedFocus;
@@ -2237,6 +2427,13 @@ begin
     Setts.AutoExportIntervalMinutes := IndexToAutoExportInterval(cbAutoExportInterval.ItemIndex);
     Setts.AutoExportDefined := True;
     // --------------------------------------
+
+    // --- Настройки локальных команд {LOCAL} ---
+    Setts.Local.TimeoutMs := LocalIndexToTimeout(cbLocalTimeout.ItemIndex);
+    Setts.Local.MaxOutputBytes := LocalIndexToBytes(cbLocalMaxOutput.ItemIndex);
+    Setts.Local.Mode := LocalIndexToMode(cbLocalMode.ItemIndex);
+    Setts.Local.Defined := True;
+    // -----------------------------------------
 
     Setts.TagsMatchAll := cbTagsMatchAll.Checked;
     Setts.SecurityScanStrict := cbSecurityStrict.Checked;
@@ -2347,9 +2544,10 @@ begin
     // Возврат из сниппета: открываем не Hotkeys, а ту вкладку, на которой
     // пользователь ушёл, и восстанавливаем выделенный счётчик.
     if (FLastActiveTabIndex >= 0) and (FLastActiveTabIndex < pcSettings.PageCount) then
-        pcSettings.ActivePageIndex := FLastActiveTabIndex
+        pcSettings.ActivePage := pcSettings.Pages[FLastActiveTabIndex]
     else
         pcSettings.ActivePage := tsHotkeys;
+    FillNavigationList;
     SelectCounterByID(FLastCounterID);
 
     CaptureSnapshot;
@@ -2399,6 +2597,9 @@ begin
             .Append(cbSyncOnExit.Checked).Append('|')
             .Append(cbAutoExport.Checked).Append('|')
             .Append(cbAutoExportInterval.ItemIndex).Append('|')
+            .Append(cbLocalTimeout.ItemIndex).Append('|')
+            .Append(cbLocalMaxOutput.ItemIndex).Append('|')
+            .Append(cbLocalMode.ItemIndex).Append('|')
             .Append(cbTagsMatchAll.Checked).Append('|')
             .Append(cbSecurityStrict.Checked).Append('|')
             .Append(cbSecurityBackground.Checked).Append('|')

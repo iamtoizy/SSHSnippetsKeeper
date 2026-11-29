@@ -25,6 +25,19 @@ const
     HISTORY_SOURCE_ARCHIVE = 'archive';
     HISTORY_SOURCE_RSYNC = 'rsync';
 
+    // LOCAL-макрос: режимы вывода. stdout сохраняет прежнее поведение
+    // (stderr игнорируется), stderr добавляет поток ошибок, jsonCompact
+    // схлопывает многострочный JSON в одну строку перед печатью
+    LOCAL_MODE_STDOUT = 'stdout';
+    LOCAL_MODE_STDERR = 'stderr';
+    LOCAL_MODE_JSON = 'json';
+    DEFAULT_LOCAL_TIMEOUT_MS = 30000;
+    DEFAULT_LOCAL_MAX_OUTPUT_BYTES = 65536;
+    MIN_LOCAL_TIMEOUT_MS = 100;
+    MAX_LOCAL_TIMEOUT_MS = 600000;
+    MIN_LOCAL_OUTPUT_BYTES = 1024;
+    MAX_LOCAL_OUTPUT_BYTES = 10485760;
+
 type
     // Domain Models настроек
     THelpButton = record
@@ -218,6 +231,14 @@ type
         RememberKey: Boolean;
     end;
 
+    TLocalSettings = record
+        TimeoutMs: Integer;
+        MaxOutputBytes: Integer;
+        Mode: string;
+        // Маркер инициализации: False = старый settings.json без узла Local
+        Defined: Boolean;
+    end;
+
     TAppSettings = record
         UISettings: TUISettings;
         WindowHelper: TWindowHelperNode;
@@ -320,6 +341,9 @@ type
         DbLauncherShowMode: string;
         // Маркер инициализации: False = старый settings.json без этого поля
         DbLauncherDefined: Boolean;
+
+        // LOCAL-макрос: таймаут, лимит вывода и режим захвата потока ошибок
+        Local: TLocalSettings;
     end;
 
     // Интерфейс менеджера

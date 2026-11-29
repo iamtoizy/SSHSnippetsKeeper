@@ -4,6 +4,7 @@ interface
 
 uses
     Core.Interfaces.Settings, Core.Interfaces.Passwords,
+    MacroInputTypes,
     System.Classes,
     System.Generics.Collections,
     System.Generics.Defaults,
@@ -69,16 +70,23 @@ function GenerateHtpasswdString(const Username, Password: string): string;
 { Запуск git }
 function RunCmdCommand(const WorkingDir, Command: string; out Output: string; TimeoutMs: Cardinal = 300000): Boolean;{ Логирование простых сообщений }
 procedure LogMsg(const Msg: string);
+
 { Логирование исключений (class + message) + контекст }
 procedure LogException(const Context: string; E: Exception);
 function CaptureLocalStdout(const Command: string; PowerShell: Boolean;
-    const IsCanceled: TFunc<Boolean>; out Output: string): Boolean;
+    const IsCanceled: TFunc<Boolean>; out Output: string): Boolean; overload;
+function CaptureLocalStdout(const Command: string; PowerShell: Boolean;
+    const IsCanceled: TFunc<Boolean>; out Output: string;
+    const Options: TLocalOptions): Boolean; overload;
+// Проверка и схлопывание JSON для LOCAL_MODE_JSON: на выходе одна строка
+function CompactJsonOutput(const Text: string): string;
 
 implementation
 
 uses
     System.IOUtils,
     System.Hash,
+    System.JSON,
     System.NetEncoding,
     System.SyncObjs,
     Common.Localization,
@@ -701,12 +709,33 @@ begin
     end;
 end;
 
+function CompactJsonOutput(const Text: string): string;
+var
+    Value: TJSONValue;
+begin
+    Value := TJSONObject.ParseJSONValue(Text);
+    if Value = nil then
+        raise Exception.Create('LOCAL: output is not valid JSON.');
+    try
+        Result := Value.ToJSON;
+    finally
+        Value.Free;
+    end;
+end;
+
 function CaptureLocalStdout(const Command: string; PowerShell: Boolean;
     const IsCanceled: TFunc<Boolean>; out Output: string): Boolean;
-const
-    TimeoutMs = 30000;
-    MaxOutputBytes = 65536;
+begin
+    Result := CaptureLocalStdout(Command, PowerShell, IsCanceled, Output,
+        MakeDefaultLocalOptions);
+end;
+
+function CaptureLocalStdout(const Command: string; PowerShell: Boolean;
+    const IsCanceled: TFunc<Boolean>; out Output: string;
+    const Options: TLocalOptions): Boolean;
 var
+    TimeoutMs, MaxOutputBytes: Integer;
+    CaptureStderr, JsonMode: Boolean;
     Security: TSecurityAttributes;
     Info: TStartupInfoExW;
     Process: TProcessInformation;
@@ -725,6 +754,15 @@ var
 begin
     Output := '';
     Result := False;
+    TimeoutMs := Options.TimeoutMs;
+    if (TimeoutMs < MIN_LOCAL_TIMEOUT_MS) or (TimeoutMs > MAX_LOCAL_TIMEOUT_MS) then
+        TimeoutMs := DEFAULT_LOCAL_TIMEOUT_MS;
+    MaxOutputBytes := Options.MaxOutputBytes;
+    if (MaxOutputBytes < MIN_LOCAL_OUTPUT_BYTES) or
+        (MaxOutputBytes > MAX_LOCAL_OUTPUT_BYTES) then
+        MaxOutputBytes := DEFAULT_LOCAL_MAX_OUTPUT_BYTES;
+    CaptureStderr := Options.Mode = LOCAL_MODE_STDERR;
+    JsonMode := Options.Mode = LOCAL_MODE_JSON;
     Job := 0;
     ReadPipe := 0;
     WritePipe := 0;
@@ -788,7 +826,10 @@ begin
         Info.StartupInfo.cb := SizeOf(Info);
         Info.StartupInfo.dwFlags := STARTF_USESTDHANDLES;
         Info.StartupInfo.hStdInput := NullDevice;
-        Info.StartupInfo.hStdError := NullDevice;
+        if CaptureStderr then
+            Info.StartupInfo.hStdError := WritePipe
+        else
+            Info.StartupInfo.hStdError := NullDevice;
         Info.StartupInfo.hStdOutput := WritePipe;
         if IsCanceled() then
             Exit;
@@ -812,7 +853,8 @@ begin
             if IsCanceled() then
                 Exit;
             if GetTickCount64 >= Deadline then
-                raise Exception.Create('LOCAL: execution timed out (30 s).');
+                raise Exception.CreateFmt('LOCAL: execution timed out (%d ms).',
+                    [TimeoutMs]);
             Available := 0;
             if not PeekNamedPipe(ReadPipe, nil, 0, nil, @Available, nil) then
             begin
@@ -823,7 +865,8 @@ begin
             if Available > 0 then
             begin
                 if Available > DWORD(MaxOutputBytes - Size) then
-                    raise Exception.Create('LOCAL: stdout exceeded 64 KiB.');
+                    raise Exception.CreateFmt('LOCAL: output exceeded %d bytes.',
+                        [MaxOutputBytes]);
                 Win32Check(ReadFile(ReadPipe, Bytes[Size], Available, BytesRead, nil));
                 Inc(Size, BytesRead);
                 Continue;
@@ -867,6 +910,8 @@ begin
                 PAnsiChar(@Bytes[Offset]), Size - Offset, PChar(Output), CharCount) = 0 then
                 RaiseLastOSError;
         end;
+        if JsonMode then
+            Output := CompactJsonOutput(Output);
         Result := not IsCanceled();
     finally
         if (Process.hProcess <> 0) and not InJob then

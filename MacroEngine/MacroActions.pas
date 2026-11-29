@@ -86,7 +86,7 @@ begin
             function: Boolean
             begin
                 Result := IsCanceled;
-            end, Output) then
+            end, Output, FContext.LocalOptions) then
             Exit;
         if Output.EndsWith(#13#10) then
             SetLength(Output, Length(Output) - 2)

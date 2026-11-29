@@ -21,6 +21,7 @@ type
         procedure AddTag(SnippetID: Integer; const TagName: string);
         procedure SetDates(SnippetID: Integer; CreatedAt, UpdatedAt: Int64);
         procedure AddFavorite(SnippetID: Integer; UserID: Integer);
+        procedure SetStats(SnippetID, ExecCount: Integer; LastExecAt: Int64);
     public
         [Setup]
         procedure Setup;
@@ -60,6 +61,12 @@ type
         procedure AdvancedFTS_ExcludedPhrase;
         [Test]
         procedure Advanced_DateFilters;
+        [Test]
+        procedure Advanced_LastRunFilter;
+        [Test]
+        procedure Advanced_ExecCountFilter;
+        [Test]
+        procedure Advanced_StatsFilters_NoStatsSnippet;
         [Test]
         procedure Advanced_ExcludeFavorites;
         [Test]
@@ -190,6 +197,14 @@ procedure TSearchTagsTests.AddFavorite(SnippetID: Integer; UserID: Integer);
 begin
     FConn.ExecSQL('INSERT OR IGNORE INTO snippet_favorites (user_id, snippet_id) VALUES (?, ?)',
         [UserID, SnippetID]);
+end;
+
+procedure TSearchTagsTests.SetStats(SnippetID, ExecCount: Integer; LastExecAt: Int64);
+begin
+    FConn.ExecSQL('INSERT INTO snippet_stats (snippet_id, exec_count, last_exec_at) ' +
+        'VALUES (?, ?, ?) ON CONFLICT(snippet_id) DO UPDATE SET ' +
+        'exec_count = excluded.exec_count, last_exec_at = excluded.last_exec_at',
+        [SnippetID, ExecCount, LastExecAt]);
 end;
 
 procedure TSearchTagsTests.SimpleMask_FindsByTitle;
@@ -460,6 +475,77 @@ begin
 
     Found := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('created:2024-03-20'), False, 1);
     Assert.AreEqual(0, Integer(Length(Found)));
+end;
+
+procedure TSearchTagsTests.Advanced_LastRunFilter;
+var
+    IDA, IDB: Integer;
+    Found: TArray<TSnippetDTO>;
+begin
+    IDA := AddSnippet('ran early', 'echo early');
+    IDB := AddSnippet('ran late', 'echo late');
+    SetStats(IDA, 3, DateTimeToUnix(EncodeDate(2025, 6, 1), False));
+    SetStats(IDB, 7, DateTimeToUnix(EncodeDate(2025, 11, 20), False));
+
+    Found := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('last_run:>2025-11-01'), False, 1);
+    Assert.AreEqual(1, Integer(Length(Found)));
+    Assert.AreEqual('ran late', Found[0].Title);
+
+    Found := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('last_run:2025-06'), False, 1);
+    Assert.AreEqual(1, Integer(Length(Found)));
+    Assert.AreEqual('ran early', Found[0].Title);
+
+    Found := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('last_run:<2025-01-01'), False, 1);
+    Assert.AreEqual(0, Integer(Length(Found)));
+end;
+
+procedure TSearchTagsTests.Advanced_ExecCountFilter;
+var
+    IDA, IDB: Integer;
+    Found: TArray<TSnippetDTO>;
+begin
+    IDA := AddSnippet('rare', 'echo rare');
+    IDB := AddSnippet('often', 'echo often');
+    SetStats(IDA, 2, DateTimeToUnix(EncodeDate(2025, 11, 1), False));
+    SetStats(IDB, 9, DateTimeToUnix(EncodeDate(2025, 11, 2), False));
+
+    Found := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('exec_count>5'), False, 1);
+    Assert.AreEqual(1, Integer(Length(Found)));
+    Assert.AreEqual('often', Found[0].Title);
+
+    Found := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('exec_count<=2'), False, 1);
+    Assert.AreEqual(1, Integer(Length(Found)));
+    Assert.AreEqual('rare', Found[0].Title);
+
+    Found := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('exec_count=9'), False, 1);
+    Assert.AreEqual(1, Integer(Length(Found)));
+    Assert.AreEqual('often', Found[0].Title);
+
+    Found := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('exec_count>=10'), False, 1);
+    Assert.AreEqual(0, Integer(Length(Found)));
+end;
+
+procedure TSearchTagsTests.Advanced_StatsFilters_NoStatsSnippet;
+var
+    WithStats, WithoutStats: Integer;
+    Found: TArray<TSnippetDTO>;
+begin
+    WithStats := AddSnippet('with stats', 'echo a');
+    WithoutStats := AddSnippet('without stats', 'echo b');
+    SetStats(WithStats, 4, DateTimeToUnix(EncodeDate(2025, 11, 1), False));
+
+    // Сниппет без записи в snippet_stats должен находиться как exec_count = 0
+    Found := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('exec_count=0'), False, 1);
+    Assert.AreEqual(1, Integer(Length(Found)));
+    Assert.AreEqual('without stats', Found[0].Title);
+
+    Found := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('exec_count>0'), False, 1);
+    Assert.AreEqual(1, Integer(Length(Found)));
+    Assert.AreEqual('with stats', Found[0].Title);
+
+    Found := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('last_run:>2025-01-01'), False, 1);
+    Assert.AreEqual(1, Integer(Length(Found)));
+    Assert.AreEqual('with stats', Found[0].Title);
 end;
 
 procedure TSearchTagsTests.Advanced_ExcludeFavorites;

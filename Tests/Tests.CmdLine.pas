@@ -55,6 +55,12 @@ type
         procedure NewDbMissingValueTreatedAsEmpty;
         [Test]
         procedure HasConsoleCommandDetection;
+        [Test]
+        procedure DoctorVerbAndSwitch;
+        [Test]
+        procedure DataCommandSwitches;
+        [Test]
+        procedure DataCommandsAreConsoleCommands;
     end;
 
 implementation
@@ -269,6 +275,43 @@ begin
 
     P := Parse(['-checkdb']);
     Assert.IsTrue(P.HasConsoleCommand);
+end;
+
+procedure TCmdLineTests.DoctorVerbAndSwitch;
+begin
+    Assert.IsTrue(Parse(['doctor']).Doctor);
+    Assert.IsTrue(Parse(['-doctor']).Doctor);
+    Assert.IsTrue(Parse(['/DOCTOR']).Doctor);
+    Assert.IsFalse(Parse(['-list']).Doctor);
+end;
+
+procedure TCmdLineTests.DataCommandSwitches;
+var
+    P: TCmdLineParams;
+begin
+    P := Parse(['-search=docker build', '-fts', '-limit=25', '-json']);
+    Assert.AreEqual('docker build', P.SearchQuery);
+    Assert.IsTrue(P.UseFTS);
+    Assert.AreEqual(25, P.Limit);
+    Assert.IsTrue(P.Json);
+
+    P := Parse(['-search', 'kubectl get pods', '-list', '-export=C:\out.json']);
+    Assert.AreEqual('kubectl get pods', P.SearchQuery);
+    Assert.IsTrue(P.List);
+    Assert.AreEqual('C:\out.json', P.ExportPath);
+
+    // Некорректный лимит не должен ломать разбор остальных ключей
+    P := Parse(['-limit=abc', '-list']);
+    Assert.AreEqual(0, P.Limit);
+    Assert.IsTrue(P.List);
+end;
+
+procedure TCmdLineTests.DataCommandsAreConsoleCommands;
+begin
+    Assert.IsTrue(Parse(['doctor']).HasConsoleCommand);
+    Assert.IsTrue(Parse(['-search=nginx']).HasConsoleCommand);
+    Assert.IsTrue(Parse(['-list']).HasConsoleCommand);
+    Assert.IsTrue(Parse(['-export=C:\out.json']).HasConsoleCommand);
 end;
 
 end.

@@ -59,6 +59,14 @@ type
         procedure DateFilters_QuotedDatetimeAndTForm;
         [Test]
         procedure DateFilters_Invalid_Ignored;
+        [Test]
+        procedure LastRun_DateFilter;
+        [Test]
+        procedure ExecCount_AllOperators;
+        [Test]
+        procedure ExecCount_InvalidAndBareWord;
+        [Test]
+        procedure StatsFilters_StructuredDetected;
     end;
 
 implementation
@@ -327,6 +335,72 @@ begin
     Assert.AreEqual(0, Integer(Length(Parsed.DateFilters)));
     Assert.AreEqual('ok phrase', Join(Parsed.BarePhrases));
     Assert.IsFalse(Parsed.IsEmpty);
+end;
+
+procedure TQueryLanguageTests.LastRun_DateFilter;
+var
+    Parsed: TStructuredQuery;
+    DF: TQueryDateFilter;
+    Base: Int64;
+begin
+    Parsed := TQueryLanguageParser.Parse('last_run:>2025-11-01 last_run:2025-11-05');
+    Assert.AreEqual(2, Integer(Length(Parsed.DateFilters)));
+
+    DF := Parsed.DateFilters[0];
+    Assert.IsTrue(DF.Field = qdfLastRun);
+    Assert.IsTrue(DF.Op = qdoGreater);
+    Assert.AreEqual(DateTimeToUnix(EncodeDate(2025, 11, 1), False), DF.EpochFrom);
+    Assert.AreEqual(DateTimeToUnix(EncodeDate(2025, 11, 2), False), DF.EpochTo);
+
+    DF := Parsed.DateFilters[1];
+    Assert.IsTrue(DF.Field = qdfLastRun);
+    Assert.IsTrue(DF.Op = qdoEqual);
+    Base := DateTimeToUnix(EncodeDate(2025, 11, 5), False);
+    Assert.AreEqual(Base, DF.EpochFrom);
+    Assert.AreEqual(Base + 86400, DF.EpochTo);
+    Assert.IsTrue(Parsed.HasStructuredFilters);
+end;
+
+procedure TQueryLanguageTests.ExecCount_AllOperators;
+var
+    Parsed: TStructuredQuery;
+begin
+    Parsed := TQueryLanguageParser.Parse(
+        'exec_count>5 exec_count>=10 exec_count<3 exec_count<=7 exec_count=0');
+    Assert.AreEqual(5, Integer(Length(Parsed.NumberFilters)));
+
+    Assert.IsTrue(Parsed.NumberFilters[0].Op = qdoGreater);
+    Assert.AreEqual(Int64(5), Parsed.NumberFilters[0].Value);
+    Assert.IsTrue(Parsed.NumberFilters[1].Op = qdoGreaterEqual);
+    Assert.AreEqual(Int64(10), Parsed.NumberFilters[1].Value);
+    Assert.IsTrue(Parsed.NumberFilters[2].Op = qdoLess);
+    Assert.AreEqual(Int64(3), Parsed.NumberFilters[2].Value);
+    Assert.IsTrue(Parsed.NumberFilters[3].Op = qdoLessEqual);
+    Assert.AreEqual(Int64(7), Parsed.NumberFilters[3].Value);
+    Assert.IsTrue(Parsed.NumberFilters[4].Op = qdoEqual);
+    Assert.AreEqual(Int64(0), Parsed.NumberFilters[4].Value);
+end;
+
+procedure TQueryLanguageTests.ExecCount_InvalidAndBareWord;
+var
+    Parsed: TStructuredQuery;
+begin
+    // Без оператора - обычное слово; некорректные значения игнорируются
+    Parsed := TQueryLanguageParser.Parse('exec_count exec_count>abc exec_count>= ');
+    Assert.AreEqual(0, Integer(Length(Parsed.NumberFilters)));
+    Assert.AreEqual('exec_count', Join(Parsed.BareWords));
+end;
+
+procedure TQueryLanguageTests.StatsFilters_StructuredDetected;
+var
+    Parsed: TStructuredQuery;
+begin
+    Parsed := TQueryLanguageParser.Parse('exec_count>2');
+    Assert.IsTrue(Parsed.HasStructuredFilters);
+    Assert.IsFalse(Parsed.IsEmpty);
+
+    Parsed := TQueryLanguageParser.Parse('last_run:2025-11-05');
+    Assert.IsTrue(Parsed.HasStructuredFilters);
 end;
 
 end.

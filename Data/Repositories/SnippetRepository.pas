@@ -891,9 +891,16 @@ var
     Params: TList<Variant>;
     FTSInclude, Safe, Word, Phrase, Col: string;
     DF: TQueryDateFilter;
+    NF: TQueryNumberFilter;
+    NeedStatsJoin: Boolean;
     I: Integer;
 begin
     Result := nil;
+
+    NeedStatsJoin := Length(Query.NumberFilters) > 0;
+    for DF in Query.DateFilters do
+        if DF.Field = qdfLastRun then
+            NeedStatsJoin := True;
 
     FTSInclude := '';
     if UseFTS and (Length(Query.BareWords) > 0) then
@@ -912,6 +919,11 @@ begin
 
         if FTSInclude <> '' then
             Sb.Append('JOIN snippet_fts fts ON fts.rowid = s.id ');
+
+        // LEFT JOIN: сниппеты без записи в snippet_stats должны участвовать
+        // в поиске (exec_count = 0, last_run = 0)
+        if NeedStatsJoin then
+            Sb.Append('LEFT JOIN snippet_stats st ON st.snippet_id = s.id ');
 
         Sb.Append('WHERE 1 = 1 ');
 
@@ -1093,8 +1105,10 @@ begin
         begin
             if DF.Field = qdfCreated then
                 Col := 's.created_at'
+            else if DF.Field = qdfUpdated then
+                Col := 's.updated_at'
             else
-                Col := 's.updated_at';
+                Col := 'COALESCE(st.last_exec_at, 0)';
             // Границы: EpochFrom включительно, EpochTo исключительно;
             // оператор относится к окну даты с учётом его точности
             case DF.Op of
@@ -1126,6 +1140,35 @@ begin
                     end;
             end;
         end;
+
+        for NF in Query.NumberFilters do
+            case NF.Op of
+                qdoEqual:
+                    begin
+                        Sb.Append('AND COALESCE(st.exec_count, 0) = ? ');
+                        Params.Add(NF.Value);
+                    end;
+                qdoGreater:
+                    begin
+                        Sb.Append('AND COALESCE(st.exec_count, 0) > ? ');
+                        Params.Add(NF.Value);
+                    end;
+                qdoGreaterEqual:
+                    begin
+                        Sb.Append('AND COALESCE(st.exec_count, 0) >= ? ');
+                        Params.Add(NF.Value);
+                    end;
+                qdoLess:
+                    begin
+                        Sb.Append('AND COALESCE(st.exec_count, 0) < ? ');
+                        Params.Add(NF.Value);
+                    end;
+                qdoLessEqual:
+                    begin
+                        Sb.Append('AND COALESCE(st.exec_count, 0) <= ? ');
+                        Params.Add(NF.Value);
+                    end;
+            end;
 
         if FTSInclude <> '' then
             Sb.Append('ORDER BY fts.rank ASC')

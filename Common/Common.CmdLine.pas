@@ -20,6 +20,15 @@ type
         NoDemoData: Boolean;
         Version: Boolean;
         Help: Boolean;
+        // Диагностика установки: `doctor` или -doctor, -json - компактный вывод
+        Doctor: Boolean;
+        Json: Boolean;
+        // Неинтерактивные команды над библиотекой сниппетов
+        SearchQuery: string;
+        List: Boolean;
+        ExportPath: string;
+        UseFTS: Boolean;
+        Limit: Integer; // 0 = без явного ограничения
 
         class function Parse: TCmdLineParams; static;
         class function ParseFrom(const Args: TArray<string>): TCmdLineParams; static;
@@ -69,6 +78,14 @@ begin
     begin
         S := Args[I].Trim;
 
+        // `doctor` - единственная команда без ключа: её пишут просто словом
+        if SameText(S, 'doctor') then
+        begin
+            Result.Doctor := True;
+            Inc(I);
+            Continue;
+        end;
+
         if IsSwitchToken(S) then
         begin
             Value := '';
@@ -86,7 +103,8 @@ begin
                 // db, user, newdb, backup - потребляют следующий токен,
                 // если он не является ключом (для backup значение опционально)
                 if (Name = 'db') or (Name = 'user') or (Name = 'newdb') or
-                    (Name = 'backup') then
+                    (Name = 'backup') or (Name = 'search') or (Name = 'export') or
+                    (Name = 'limit') then
                     if (I + 1 < Length(Args)) and (not IsSwitchToken(Args[I + 1].Trim)) then
                     begin
                         Inc(I);
@@ -118,7 +136,21 @@ begin
             else if Name = 'version' then
                 Result.Version := True
             else if (Name = 'help') or (Name = 'h') or (Name = '?') then
-                Result.Help := True;
+                Result.Help := True
+            else if Name = 'doctor' then
+                Result.Doctor := True
+            else if Name = 'json' then
+                Result.Json := True
+            else if Name = 'search' then
+                Result.SearchQuery := Value
+            else if Name = 'list' then
+                Result.List := True
+            else if Name = 'export' then
+                Result.ExportPath := Value
+            else if Name = 'fts' then
+                Result.UseFTS := True
+            else if Name = 'limit' then
+                Result.Limit := StrToIntDef(Value, 0);
         end;
 
         Inc(I);
@@ -127,7 +159,8 @@ end;
 
 function TCmdLineParams.HasConsoleCommand: Boolean;
 begin
-    Result := Migrate or Backup or CheckDB or Version or Help or (NewDB <> '');
+    Result := Migrate or Backup or CheckDB or Version or Help or Doctor or
+        List or (NewDB <> '') or (SearchQuery <> '') or (ExportPath <> '');
 end;
 
 end.

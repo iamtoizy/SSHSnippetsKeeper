@@ -3,6 +3,7 @@
 interface
 
 uses
+    Core.Interfaces.Settings,
     System.SysUtils
     ;
 
@@ -38,9 +39,20 @@ type
     TBatchInputCallback = reference to function(const Params: TArray<TMacroParamDescriptor>; out Values: TArray<string>): Boolean;
     TRecordRunCallback = reference to procedure(SnippetID, UserID: Integer);
 
+    // Настройки захвата {LOCAL}: значения приходят из TAppSettings.Local,
+    // но кэш токенов не зависит от них - опции живут в контексте
+    TLocalOptions = record
+        TimeoutMs: Integer;
+        MaxOutputBytes: Integer;
+        // LOCAL_MODE_STDOUT | LOCAL_MODE_STDERR | LOCAL_MODE_JSON
+        Mode: string;
+    end;
+
     ITextExecutor = interface;
 
     TMacroContext = class
+    public
+        constructor Create;
     public
         Executor: ITextExecutor;
         OnInput: TInputCallback;
@@ -68,6 +80,7 @@ type
         // Пауза между символами (мс), 0 = как в настройках.
         // Печать идет в одном потоке, поэтому обычное поле без Interlocked
         KeyDelayMs: Integer;
+        LocalOptions: TLocalOptions;
     end;
 
     ITextExecutor = interface
@@ -143,6 +156,7 @@ type
         procedure Execute; override;
     end;
 
+function MakeDefaultLocalOptions: TLocalOptions;
 function IsMacroValueValid(const Value: string; InputType: TMacroInputType): Boolean;
 function TryParseDateValue(const Value: string; out ADate: TDateTime): Boolean;
 function TryParseTimeValue(const Value: string; out ATime: TDateTime): Boolean;
@@ -155,6 +169,21 @@ uses
     System.SyncObjs,
     System.Classes
     ;
+
+function MakeDefaultLocalOptions: TLocalOptions;
+begin
+    Result.TimeoutMs := DEFAULT_LOCAL_TIMEOUT_MS;
+    Result.MaxOutputBytes := DEFAULT_LOCAL_MAX_OUTPUT_BYTES;
+    Result.Mode := LOCAL_MODE_STDOUT;
+end;
+
+{ TMacroContext }
+
+constructor TMacroContext.Create;
+begin
+    inherited Create;
+    LocalOptions := MakeDefaultLocalOptions;
+end;
 
 function TryParseDateValue(const Value: string; out ADate: TDateTime): Boolean;
 var

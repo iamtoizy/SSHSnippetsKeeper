@@ -4,7 +4,7 @@ object SettingsForm: TSettingsForm
   BorderStyle = bsDialog
   Caption = #1053#1072#1089#1090#1088#1086#1081#1082#1080
   ClientHeight = 441
-  ClientWidth = 624
+  ClientWidth = 800
   Color = clBtnFace
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
@@ -15,15 +15,27 @@ object SettingsForm: TSettingsForm
   OnCloseQuery = FormCloseQuery
   OnShow = FormShow
   TextHeight = 15
-  object pcSettings: TPageControl
+  object lvNav: TListView
     Left = 0
     Top = 0
-    Width = 624
+    Width = 170
+    Height = 408
+    HideSelection = False
+    ReadOnly = True
+    RowSelect = True
+    TabOrder = 0
+    ViewStyle = vsList
+    OnChange = lvNavChange
+  end
+  object pcSettings: TPageControl
+    Left = 170
+    Top = 0
+    Width = 630
     Height = 408
     ActivePage = tsLocalSync
-    Align = alClient
-    TabOrder = 0
+    TabOrder = 1
     object tsHotkeys: TTabSheet
+      TabVisible = False
       Caption = #1043#1086#1088#1103#1095#1080#1077' '#1082#1083#1072#1074#1080#1096#1080
       object gbGlobalHotkeys: TGroupBox
         Left = 0
@@ -220,6 +232,7 @@ object SettingsForm: TSettingsForm
       end
     end
     object tsLocalSync: TTabSheet
+      TabVisible = False
       Caption = 'Markdown-'#1089#1080#1085#1093#1088#1086#1085#1080#1079#1072#1094#1080#1103
       ImageIndex = 1
       object ledMarkdownPath: TLabeledEdit
@@ -290,7 +303,90 @@ object SettingsForm: TSettingsForm
           '30 minutes')
       end
     end
+    object tsLocal: TTabSheet
+      TabVisible = False
+      Caption = 'tsLocal'
+      object gbLocal: TGroupBox
+        Left = 3
+        Top = 3
+        Width = 610
+        Height = 150
+        Caption = 'gbLocal'
+        TabOrder = 0
+        object lbLocalTimeout: TLabel
+          Left = 12
+          Top = 24
+          Width = 120
+          Height = 15
+          Caption = 'lbLocalTimeout'
+        end
+        object cbLocalTimeout: TComboBox
+          Left = 140
+          Top = 21
+          Width = 200
+          Height = 23
+          Style = csDropDownList
+          ItemIndex = 3
+          TabOrder = 0
+          Items.Strings = (
+            '1 s'
+            '5 s'
+            '10 s'
+            '30 s'
+            '1 min'
+            '2 min'
+            '5 min'
+            '10 min')
+        end
+        object lbLocalMaxOutput: TLabel
+          Left = 12
+          Top = 58
+          Width = 120
+          Height = 15
+          Caption = 'lbLocalMaxOutput'
+        end
+        object cbLocalMaxOutput: TComboBox
+          Left = 140
+          Top = 55
+          Width = 200
+          Height = 23
+          Style = csDropDownList
+          ItemIndex = 0
+          TabOrder = 1
+          Items.Strings = (
+            '64 KiB'
+            '128 KiB'
+            '256 KiB'
+            '512 KiB'
+            '1 MiB'
+            '2 MiB'
+            '5 MiB'
+            '10 MiB')
+        end
+        object lbLocalMode: TLabel
+          Left = 12
+          Top = 92
+          Width = 120
+          Height = 15
+          Caption = 'lbLocalMode'
+        end
+        object cbLocalMode: TComboBox
+          Left = 140
+          Top = 89
+          Width = 200
+          Height = 23
+          Style = csDropDownList
+          ItemIndex = 0
+          TabOrder = 2
+          Items.Strings = (
+            'stdout'
+            'stderr'
+            'json')
+        end
+      end
+    end
     object tsApplications: TTabSheet
+      TabVisible = False
       Caption = #1055#1088#1080#1083#1086#1078#1077#1085#1080#1103
       object lvApplications: TListView
         Left = 0
@@ -386,6 +482,7 @@ object SettingsForm: TSettingsForm
       end
     end
     object tsGeneral: TTabSheet
+      TabVisible = False
       Caption = #1054#1073#1097#1080#1077
       object cbTagsMatchAll: TCheckBox
         Left = 3
@@ -558,6 +655,7 @@ object SettingsForm: TSettingsForm
       end
     end
     object tsSecurity: TTabSheet
+      TabVisible = False
       Caption = #1041#1077#1079#1086#1087#1072#1089#1085#1086#1089#1090#1100
       object gbSecurityScan: TGroupBox
         Left = 3
@@ -702,6 +800,7 @@ object SettingsForm: TSettingsForm
       end
     end
     object tsCounters: TTabSheet
+      TabVisible = False
       Caption = 'Counters'
       object lvCounters: TListView
         Left = 0
@@ -775,13 +874,13 @@ object SettingsForm: TSettingsForm
   object pBottom: TPanel
     Left = 0
     Top = 408
-    Width = 624
+    Width = 800
     Height = 33
     Align = alBottom
     BevelOuter = bvNone
     TabOrder = 1
     object bSave: TButton
-      Left = 384
+      Left = 560
       Top = 6
       Width = 115
       Height = 25
@@ -791,7 +890,7 @@ object SettingsForm: TSettingsForm
       OnClick = bSaveClick
     end
     object bCancel: TButton
-      Left = 505
+      Left = 681
       Top = 6
       Width = 110
       Height = 25

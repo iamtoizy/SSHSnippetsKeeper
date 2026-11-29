@@ -1135,6 +1135,21 @@
     "tsLocalSync": {
       "Caption": "Markdown Sync"
     },
+    "tsLocal": {
+      "Caption": "Local Commands"
+    },
+    "gbLocal": {
+      "Caption": "Macro {LOCAL}"
+    },
+    "lbLocalTimeout": {
+      "Caption": "Timeout:"
+    },
+    "lbLocalMaxOutput": {
+      "Caption": "Output limit:"
+    },
+    "lbLocalMode": {
+      "Caption": "Mode:"
+    },
     "gbGlobalHotkeys": {
       "Caption": "Global Hotkeys"
     },
@@ -1708,7 +1723,7 @@
     },
     "CmdLine": {
       "HelpTitle": "Command Line Parameters",
-      "HelpText": "SSHSnippetsKeeper.exe [keys]\n\nDatabase maintenance (works while the app is already running):\n  -migrate -db=<file>          Apply schema migrations to the database.\n  -backup [path] -db=<file>    Database snapshot (VACUUM INTO). The path comes\n                               right after -backup: a folder or a file; without\n                               it the copy is stored next to the DB.\n  -checkdb -db=<file>          Integrity check (integrity_check,\n                               foreign_key_check).\n  -newdb <file>                Create a new database with the baseline schema.\n  -nodemo                      For -newdb: skip the demo data set\n                               (schema only).\n\nInformation:\n  -version                     Print the application version.\n  -help                        Show this help.\n\nGUI keys:\n  -db=<path>    Open the specified SQLite database on startup.\n  -user=<name>  Select a workspace by name (use after -db).\n  -nosync       Disable automatic sync with the Markdown vault.\n  -minimized    Start minimized.\n\nThe /, - and -- prefixes are equivalent, case-insensitive.\nExit codes: 0 — success, 2 — database schema is newer than the app, 3 — error,\n4 — database file not found or not specified, 5 — integrity problems.",
+      "HelpText": "SSHSnippetsKeeper.exe [keys]\n\nDatabase maintenance (works while the app is already running):\n  -migrate -db=<file>          Apply schema migrations to the database.\n  -backup [path] -db=<file>    Database snapshot (VACUUM INTO). The path comes\n                               right after -backup: a folder or a file; without\n                               it the copy is stored next to the DB.\n  -checkdb -db=<file>          Integrity check (integrity_check,\n                               foreign_key_check).\n  -newdb <file>                Create a new database with the baseline schema.\n  -nodemo                      For -newdb: skip the demo data set\n                               (schema only).\n\nInformation and diagnostics:\n  -version                     Print the application version.\n  -help                        Show this help.\n  doctor [-json] [-db=<file>]  Installation diagnostics; -json for compact output.\n\nLibrary commands (JSON output):\n  -list -db=<file>             List snippets: id, title, language, tags.\n  -search=<query> -db=<file>   Query-language search; -fts, -limit=N.\n  -export=<file> -db=<file>    Export all snippets to a JSON bundle.\n\nGUI keys:\n  -db=<path>    Open the specified SQLite database on startup.\n  -user=<name>  Select a workspace by name (use after -db).\n  -nosync       Disable automatic sync with the Markdown vault.\n  -minimized    Start minimized.\n\nThe /, - and -- prefixes are equivalent, case-insensitive.\nExit codes: 0 — success, 1 — doctor warnings, 2 — database schema is newer\nthan the app, 3 — error, 4 — database file not found or not specified,\n5 — integrity problems.",
       "Version": "SSH Snippets Keeper, version %s",
       "NoDbParam": "Database path is not specified. Add the /db <database file> key.",
       "DbFileNotFound": "Database file not found: %s",
@@ -1719,7 +1734,18 @@
       "NewDbDirNotFound": "Folder for the new database not found: %s",
       "NewDbCreated": "New database created: %s (schema v%s)",
       "CheckOk": "Database integrity check passed.",
-      "CheckFailed": "Integrity check found problems:\n%s"
+      "CheckFailed": "Integrity check found problems:\n%s",
+      "DoctorTitle": "Installation diagnostics",
+      "DoctorOk": "OK",
+      "DoctorWarn": "WARNING",
+      "DoctorFail": "ERROR",
+      "DoctorInfo": "INFO",
+      "DoctorFix": "How to fix: %s",
+      "DoctorSummary": "Checks: %d. Errors: %d. Warnings: %d.",
+      "UserNotFound": "Workspace not found: %s",
+      "NoSearchQuery": "No search query specified (-search=<text>)",
+      "ExportDone": "File: %s. Snippets exported: %s",
+      "ExportFailed": "Export failed: %s"
     },
     "Draft": {
       "RestoreTitle": "Draft",
@@ -1914,6 +1940,25 @@
       "AutoExportInterval10m": "10 minutes",
       "AutoExportInterval15m": "15 minutes",
       "AutoExportInterval30m": "30 minutes",
+      "LocalTimeout1s": "1 s",
+      "LocalTimeout5s": "5 s",
+      "LocalTimeout10s": "10 s",
+      "LocalTimeout30s": "30 s",
+      "LocalTimeout1m": "1 minute",
+      "LocalTimeout2m": "2 minutes",
+      "LocalTimeout5m": "5 minutes",
+      "LocalTimeout10m": "10 minutes",
+      "LocalOutput64k": "64 KiB",
+      "LocalOutput128k": "128 KiB",
+      "LocalOutput256k": "256 KiB",
+      "LocalOutput512k": "512 KiB",
+      "LocalOutput1m": "1 MiB",
+      "LocalOutput2m": "2 MiB",
+      "LocalOutput5m": "5 MiB",
+      "LocalOutput10m": "10 MiB",
+      "LocalModeStdout": "stdout only",
+      "LocalModeStderr": "stdout + stderr",
+      "LocalModeJson": "single-line JSON",
       "ScanFindingsOne": "Secret scan: %d new snippet with findings (total: %d)",
       "ScanFindingsFew": "Secret scan: %d new snippets with findings (total: %d)",
       "ScanFindingsMany": "Secret scan: %d new snippets with findings (total: %d)",
@@ -2266,6 +2311,10 @@
         "URLConnectionString": "Credentials in URL (Connection string)",
         "ExplicitPasswordKey": "Explicit password or key",
         "HashKey": "MD5/SHA hash or Hex key",
+        "SshpassPassword": "Password in sshpass argument",
+        "KubeConfigToken": "Token or key from kubeconfig",
+        "AWSProfileSecret": "AWS credentials secret key",
+        "DockerConfigCredentials": "Docker config / docker login credentials",
         "HighEntropyString": "High entropy string (possibly a hash or token): \"%s...\""
       },
       "SensitiveDataFound": "Sensitive data found:\n• %s\nPlease review the snippet text before sending it to the terminal.\n\nDo you want to proceed with the submission?",

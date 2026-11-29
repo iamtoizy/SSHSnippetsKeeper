@@ -688,6 +688,12 @@ begin
     FSettings.DbLauncherShowMode := DEFAULT_LAUNCHER_SHOW_MODE;
     FSettings.DbLauncherDefined := True;
 
+    // LOCAL-макрос: прежнее поведение (только stdout, 30 с, 64 KiB)
+    FSettings.Local.TimeoutMs := DEFAULT_LOCAL_TIMEOUT_MS;
+    FSettings.Local.MaxOutputBytes := DEFAULT_LOCAL_MAX_OUTPUT_BYTES;
+    FSettings.Local.Mode := LOCAL_MODE_STDOUT;
+    FSettings.Local.Defined := True;
+
     // Дефолты для глобальных горячих клавиш
     FSettings.Hotkeys.QuickSearch.Modifiers := DEFAULT_QS_MODIFIERS;
     FSettings.Hotkeys.QuickSearch.Key := DEFAULT_QS_KEY;
@@ -1091,6 +1097,26 @@ begin
                 (FSettings.DbLauncherShowMode = LAUNCHER_SHOW_ALWAYS) or
                 (FSettings.DbLauncherShowMode = LAUNCHER_SHOW_IF_MULTIPLE)) then
             FSettings.DbLauncherShowMode := DEFAULT_LAUNCHER_SHOW_MODE;
+
+        // Узел LOCAL: в старом settings.json его нет — восстанавливаем
+        // прежнее поведение (только stdout, 30 с, 64 KiB)
+        if not FSettings.Local.Defined then
+        begin
+            FSettings.Local.TimeoutMs := DEFAULT_LOCAL_TIMEOUT_MS;
+            FSettings.Local.MaxOutputBytes := DEFAULT_LOCAL_MAX_OUTPUT_BYTES;
+            FSettings.Local.Mode := LOCAL_MODE_STDOUT;
+            FSettings.Local.Defined := True;
+        end;
+        if (FSettings.Local.TimeoutMs < MIN_LOCAL_TIMEOUT_MS) or
+            (FSettings.Local.TimeoutMs > MAX_LOCAL_TIMEOUT_MS) then
+            FSettings.Local.TimeoutMs := DEFAULT_LOCAL_TIMEOUT_MS;
+        if (FSettings.Local.MaxOutputBytes < MIN_LOCAL_OUTPUT_BYTES) or
+            (FSettings.Local.MaxOutputBytes > MAX_LOCAL_OUTPUT_BYTES) then
+            FSettings.Local.MaxOutputBytes := DEFAULT_LOCAL_MAX_OUTPUT_BYTES;
+        if not ((FSettings.Local.Mode = LOCAL_MODE_STDOUT) or
+                (FSettings.Local.Mode = LOCAL_MODE_STDERR) or
+                (FSettings.Local.Mode = LOCAL_MODE_JSON)) then
+            FSettings.Local.Mode := LOCAL_MODE_STDOUT;
 
         // Узел шифрования БД: в старом settings.json его нет - дефолты
         if not FSettings.Db.DbDefined then

@@ -156,6 +156,12 @@ begin
         TUIStateLoader.GetMessage('Security.DenyReason.DevPlatformToken'),
         '\bSG\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{16,}\b');
 
+    // kubeconfig: строка token: ловится и общим ExplicitPasswordKey,
+    // поэтому специфичный паттерн добавляем раньше, чтобы причина была точнее
+    AddPattern(
+        TUIStateLoader.GetMessage('Security.DenyReason.KubeConfigToken'),
+        '(?m)^[ \t]*(?:token|client-key-data|certificate-authority-data)[ \t]*:[ \t]*(?![''"]?(?:<|\$|\{|\}|your|example|replace|dummy|placeholder|token\b|xxx|redacted))[A-Za-z0-9._~+/=-]{20,}[ \t]*(?:$|#)');
+
     // --- Пароли и строки подключения ---
     AddPattern(
         TUIStateLoader.GetMessage('Security.DenyReason.URLConnectionString'),
@@ -169,6 +175,21 @@ begin
     AddPattern(
         TUIStateLoader.GetMessage('Security.DenyReason.HashKey'),
         '\b([A-Fa-f0-9]{32}|[A-Fa-f0-9]{40}|[A-Fa-f0-9]{64})\b');
+
+    // --- Пароли и токены в конфигах инструментов ---
+    // Плейсхолдеры вида <password>, "$PASS", your-... не считаем секретами
+    AddPattern(
+        TUIStateLoader.GetMessage('Security.DenyReason.SshpassPassword'),
+        '\bsshpass\b[^\r\n]{0,40}?\s-p(?:=|\s+)(?![''"]?(?:<|\$|\{|\}|password\b|passwd\b|secret\b|token\b|your|example|replace|dummy|placeholder|xxx))(?:([''"])([^\s''"<>{}$]{6,})\1|([A-Za-z0-9!@#$%^&*+_./-]{6,}))');
+    AddPattern(
+        TUIStateLoader.GetMessage('Security.DenyReason.AWSProfileSecret'),
+        '(?m)^[ \t]*aws_secret_access_key[ \t]*=[ \t]*(?![''"]?(?:<|\$|\{|\}|your|example|replace|dummy|placeholder|xxx))[A-Za-z0-9/+=]{40}[ \t]*(?:$|#)');
+    AddPattern(
+        TUIStateLoader.GetMessage('Security.DenyReason.DockerConfigCredentials'),
+        '"auth"[ \t]*:[ \t]*"(?!\$|<|\{\{|BASE64|YOUR|EXAMPLE|REPLACE|REDACTED|XXX)[A-Za-z0-9+/=]{16,}"');
+    AddPattern(
+        TUIStateLoader.GetMessage('Security.DenyReason.DockerConfigCredentials'),
+        '\bdocker\s+login\b[^\r\n]{0,120}?\s-p(?:=|\s+)(?![''"]?(?:<|\$|\{|\}|password\b|your|example|replace|dummy|placeholder|xxx))(?:([''"])([^\s''"<>{}$]{6,})\1|([A-Za-z0-9!@#$%^&*+_./-]{6,}))');
 end;
 
 function TSecurityScanner.HasSensitiveData(const Text: string; out Reason: string): Boolean;

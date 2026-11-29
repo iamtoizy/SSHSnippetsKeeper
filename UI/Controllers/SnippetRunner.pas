@@ -138,6 +138,9 @@ begin
     Context.UserCanceled := False;
     Context.SnippetID := SnippetID;
     Context.UserID := FUserID;
+    Context.LocalOptions.TimeoutMs := AppContext.SettingsManager.Data.Local.TimeoutMs;
+    Context.LocalOptions.MaxOutputBytes := AppContext.SettingsManager.Data.Local.MaxOutputBytes;
+    Context.LocalOptions.Mode := AppContext.SettingsManager.Data.Local.Mode;
     Context.OnRecordRun :=
         procedure(SnippetID, AUserID: Integer)
         begin

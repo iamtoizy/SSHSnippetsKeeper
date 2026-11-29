@@ -139,5 +139,11 @@
             }
         ]
     },
+    "Local": {
+        "TimeoutMs": 30000,
+        "MaxOutputBytes": 65536,
+        "Mode": "stdout",
+        "Defined": true
+    },
     "CurrentLanguage": "ru"
 }

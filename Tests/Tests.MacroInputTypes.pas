@@ -4,6 +4,7 @@ interface
 
 uses
     DUnitX.TestFramework,
+    Core.Interfaces.Settings,
     MacroInputTypes,
     System.DateUtils,
     System.SysUtils
@@ -39,6 +40,10 @@ type
         procedure Date_AndTime_ParseValues;
         [Test]
         procedure FreeTypes_AlwaysValid;
+        [Test]
+        procedure DefaultLocalOptions_UseBackwardCompatibleValues;
+        [Test]
+        procedure MacroContext_InitializesDefaultLocalOptions;
     end;
 
 implementation
@@ -168,6 +173,30 @@ begin
     Assert.IsTrue(IsMacroValueValid('', mitString));
     Assert.IsTrue(IsMacroValueValid('', mitConfirm));
     Assert.IsTrue(IsMacroValueValid('a|b|c', mitSelect));
+end;
+
+procedure TMacroInputTypesTests.DefaultLocalOptions_UseBackwardCompatibleValues;
+var
+    Options: TLocalOptions;
+begin
+    Options := MakeDefaultLocalOptions;
+    Assert.AreEqual(DEFAULT_LOCAL_TIMEOUT_MS, Options.TimeoutMs);
+    Assert.AreEqual(DEFAULT_LOCAL_MAX_OUTPUT_BYTES, Options.MaxOutputBytes);
+    Assert.AreEqual(LOCAL_MODE_STDOUT, Options.Mode);
+end;
+
+procedure TMacroInputTypesTests.MacroContext_InitializesDefaultLocalOptions;
+var
+    Context: TMacroContext;
+begin
+    Context := TMacroContext.Create;
+    try
+        Assert.AreEqual(DEFAULT_LOCAL_TIMEOUT_MS, Context.LocalOptions.TimeoutMs);
+        Assert.AreEqual(DEFAULT_LOCAL_MAX_OUTPUT_BYTES, Context.LocalOptions.MaxOutputBytes);
+        Assert.AreEqual(LOCAL_MODE_STDOUT, Context.LocalOptions.Mode);
+    finally
+        Context.Free;
+    end;
 end;
 
 end.

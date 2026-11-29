@@ -261,9 +261,9 @@ FastMM_GetStackTrace := AppStackTraceCapture;
 FastMM_EnterDebugMode;
 {$ENDIF}
 
-    // Разбор ключей командной строки. Консольные команды (/help, /version,
-    // /newdb, /migrate, /backup, /checkdb) выполняются ДО мьютекса, чтобы
-    // обслуживать БД и скрипты даже при уже запущенном GUI
+    // Разбор ключей командной строки. Консольные команды (doctor, /help,
+    // /version, /newdb, /migrate, /backup, /checkdb, /search, /list, /export)
+    // выполняются ДО мьютекса, чтобы работать даже при запущенном GUI
     CmdParams := TCmdLineParams.Parse;
     if CmdParams.HasConsoleCommand then
     begin
