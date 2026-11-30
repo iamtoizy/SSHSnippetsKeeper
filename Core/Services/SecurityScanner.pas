@@ -295,15 +295,14 @@ begin
                     Entropy := CalculateEntropy(Token);
 
                     // Энтропия > 4.5 характерна для Base64 и сложных
-                    // сгенерированных строк. Превью 4 символа: длиннее -
-                    // утечка куска настоящего секрета в текст статуса
+                    // сгенерированных строк.
                     if Entropy > 4.5 then
                     begin
                         Range := Default(TSecretRange);
                         Range.StartOffset := TokenStart;
                         Range.Length := TokenLen;
                         Range.Reason := TUIStateLoader.GetMessage(
-                            'Security.DenyReason.HighEntropyString', [Copy(Token, 1, 4)]);
+                            'Security.DenyReason.HighEntropyString');
                         ARanges := ARanges + [Range];
                     end;
                 end;

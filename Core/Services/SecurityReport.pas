@@ -37,7 +37,36 @@ function BuildSecurityReport(const Scanner: ISecurityScanner;
 function FilterSecurityReport(const Findings: TArray<TSecurityFinding>;
     HideTrusted: Boolean): TArray<TSecurityFinding>;
 
+function SecurityReportToJson(const Findings: TArray<TSecurityFinding>): string;
+
 implementation
+
+uses
+    System.JSON
+    ;
+
+function SecurityReportToJson(const Findings: TArray<TSecurityFinding>): string;
+var
+    Items: TJSONArray;
+    Item: TJSONObject;
+    Finding: TSecurityFinding;
+begin
+    Items := TJSONArray.Create;
+    try
+        for Finding in Findings do
+        begin
+            Item := TJSONObject.Create;
+            Items.AddElement(Item);
+            Item.AddPair('snippetId', TJSONNumber.Create(Finding.SnippetID));
+            Item.AddPair('trusted', TJSONBool.Create(Finding.Trusted));
+            Item.AddPair('contentReason', TJSONString.Create(Finding.ContentReason));
+            Item.AddPair('commentReason', TJSONString.Create(Finding.CommentReason));
+        end;
+        Result := Items.ToJSON;
+    finally
+        Items.Free;
+    end;
+end;
 
 function BuildSecurityReport(const Scanner: ISecurityScanner;
     const Snippets: TArray<TSnippetDTO>): TArray<TSecurityFinding>;

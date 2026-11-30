@@ -9,7 +9,8 @@ uses
     Core.Entities.Snippet,
     Core.Interfaces.Settings,
     Common.JsonSerializer,
-    Common.Localization
+    Common.Localization,
+    System.JSON
     ;
 
 type
@@ -32,6 +33,10 @@ type
         procedure Filter_HideTrusted_HidesIgnoredSnippets;
         [Test]
         procedure Filter_ShowAll_EmptyInputStaysEmpty;
+        [Test]
+        procedure Export_ContainsOnlySafeFindings;
+        [Test]
+        procedure Export_EmptyReportIsJsonArray;
     end;
 
     [TestFixture]
@@ -155,6 +160,55 @@ begin
     Findings := BuildSecurityReport(Scanner, Snippets);
 
     Assert.AreEqual(0, Integer(Length(Findings)));
+end;
+
+procedure TSecurityReportTests.Export_ContainsOnlySafeFindings;
+const
+    EntropySecret = 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY';
+    CommentSecret = 'ghp_AAAABBBBCCCCDDDDEEEEFFFFGGGGHHHH1111';
+    PrivateTitle = 'private-title-marker';
+var
+    Snippets: TArray<TSnippetDTO>;
+    Findings: TArray<TSecurityFinding>;
+    Json: string;
+    Parsed: TJSONValue;
+    Items: TJSONArray;
+    Item: TJSONObject;
+begin
+    Snippets := [MakeSnippet(PrivateTitle, EntropySecret, CommentSecret)];
+    Snippets[0].ID := 42;
+    Snippets[0].IsSecurityCheckIgnored := True;
+    Findings := BuildSecurityReport(TSecurityScanner.Create(scanStrict), Snippets);
+    Assert.AreEqual(1, Integer(Length(Findings)));
+    Assert.IsNotEmpty(Findings[0].ContentReason);
+    Assert.IsNotEmpty(Findings[0].CommentReason);
+    Json := SecurityReportToJson(Findings);
+    Assert.IsFalse(Pos(Copy(EntropySecret, 1, 4), Json) > 0);
+    Assert.IsFalse(Pos(CommentSecret, Json) > 0);
+    Assert.IsFalse(Pos(PrivateTitle, Json) > 0);
+
+    Parsed := TJSONObject.ParseJSONValue(Json, True);
+    try
+        Assert.IsTrue(Parsed is TJSONArray);
+        Items := TJSONArray(Parsed);
+        Assert.AreEqual(1, Items.Count);
+        Assert.IsTrue(Items.Items[0] is TJSONObject);
+        Item := TJSONObject(Items.Items[0]);
+        Assert.AreEqual(4, Item.Count);
+        Assert.IsTrue(Item.GetValue('snippetId') is TJSONNumber);
+        Assert.AreEqual(42, Item.GetValue<Integer>('snippetId'));
+        Assert.IsTrue(Item.GetValue('trusted') is TJSONBool);
+        Assert.IsTrue(Item.GetValue<Boolean>('trusted'));
+        Assert.AreEqual(Findings[0].ContentReason, Item.GetValue<string>('contentReason'));
+        Assert.AreEqual(Findings[0].CommentReason, Item.GetValue<string>('commentReason'));
+    finally
+        Parsed.Free;
+    end;
+end;
+
+procedure TSecurityReportTests.Export_EmptyReportIsJsonArray;
+begin
+    Assert.AreEqual('[]', SecurityReportToJson([]));
 end;
 
 procedure TSecurityReportTests.SensitiveContent_ProducesFinding;

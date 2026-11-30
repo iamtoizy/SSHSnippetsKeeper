@@ -273,6 +273,9 @@
     "lbFilter": {
       "Caption": "Показывать:"
     },
+    "bExportJson": {
+      "Caption": "Весь отчёт в JSON"
+    },
     "bRescan": {
       "Caption": "Пересканировать"
     },
@@ -2319,7 +2322,7 @@
         "KubeConfigToken": "Токен или ключ из kubeconfig",
         "AWSProfileSecret": "Секретный ключ из AWS credentials",
         "DockerConfigCredentials": "Учётные данные Docker config / docker login",
-        "HighEntropyString": "Высокоэнтропийная строка (возможно, хэш или токен): «%s»..."
+        "HighEntropyString": "Высокоэнтропийная строка (возможно, хэш или токен)"
       },
       "SensitiveDataFound": "Обнаружены потенциально чувствительные данные:\n• %s\nНеобходимо проверить текст сниппета перед его отправкой в терминал.\n\nБерёшь ответственность на себя и хочешь продолжить отправку?",
       "SecurityDisabledNotice": "AI-функции отключены в этой сборке по соображениям безопасности.",
@@ -2333,7 +2336,9 @@
       "ReportFilterNotTrusted": "Только без отметки «Доверенный»",
       "ReportScanning": "Идёт сканирование базы...",
       "ReportScanTime": "Время сканирования: %s с",
-      "ReportScanError": "Ошибка сканирования: %s"
+      "ReportScanError": "Ошибка сканирования: %s",
+      "ReportExportTitle": "Сохранить весь отчёт в JSON",
+      "ReportExportError": "Не удалось сохранить отчёт: %s"
     },
     "Markdown": {
       "DeleteFolderError": "Не удалось удалить папку: «%s»"

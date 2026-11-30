@@ -273,6 +273,9 @@
     "lbFilter": {
       "Caption": "Show:"
     },
+    "bExportJson": {
+      "Caption": "Full report to JSON"
+    },
     "bRescan": {
       "Caption": "Rescan"
     },
@@ -2319,7 +2322,7 @@
         "KubeConfigToken": "Token or key from kubeconfig",
         "AWSProfileSecret": "AWS credentials secret key",
         "DockerConfigCredentials": "Docker config / docker login credentials",
-        "HighEntropyString": "High entropy string (possibly a hash or token): \"%s...\""
+        "HighEntropyString": "High entropy string (possibly a hash or token)"
       },
       "SensitiveDataFound": "Sensitive data found:\n• %s\nPlease review the snippet text before sending it to the terminal.\n\nDo you want to proceed with the submission?",
       "SecurityDisabledNotice": "AI features are disabled in this build for security reasons.",
@@ -2333,7 +2336,9 @@
       "ReportFilterNotTrusted": "Only not trusted",
       "ReportScanning": "Scanning...",
       "ReportScanTime": "Scan time: %s s",
-      "ReportScanError": "Scan error: %s"
+      "ReportScanError": "Scan error: %s",
+      "ReportExportTitle": "Save full report as JSON",
+      "ReportExportError": "Could not save the report: %s"
     },
     "Markdown": {
       "DeleteFolderError": "Failed to delete folder: \"%s\""

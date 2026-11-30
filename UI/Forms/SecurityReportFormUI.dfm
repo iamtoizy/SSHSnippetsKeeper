@@ -89,6 +89,17 @@ object SecurityReportForm: TSecurityReportForm
       TabOrder = 0
       OnChange = cbFilterChange
     end
+    object bExportJson: TButton
+      Left = 355
+      Top = 6
+      Width = 177
+      Height = 25
+      Anchors = [akTop, akRight]
+      Caption = 'bExportJson'
+      Enabled = False
+      TabOrder = 1
+      OnClick = bExportJsonClick
+    end
     object bRescan: TButton
       Left = 540
       Top = 6
@@ -96,7 +107,7 @@ object SecurityReportForm: TSecurityReportForm
       Height = 25
       Anchors = [akTop, akRight]
       Caption = 'bRescan'
-      TabOrder = 1
+      TabOrder = 2
       OnClick = bRescanClick
     end
     object bClose: TButton
@@ -108,7 +119,7 @@ object SecurityReportForm: TSecurityReportForm
       Cancel = True
       Caption = 'bClose'
       ModalResult = 2
-      TabOrder = 2
+      TabOrder = 3
     end
   end
   object sbBottom: TStatusBar

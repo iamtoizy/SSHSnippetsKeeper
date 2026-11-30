@@ -38,12 +38,14 @@ type
         pBottom: TPanel;
         lbFilter: TLabel;
         cbFilter: TComboBox;
+        bExportJson: TButton;
         bRescan: TButton;
         bClose: TButton;
         sbBottom: TStatusBar;
         procedure lvFindingsDblClick(Sender: TObject);
         procedure cbFilterChange(Sender: TObject);
         procedure bRescanClick(Sender: TObject);
+        procedure bExportJsonClick(Sender: TObject);
         procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
     protected
         procedure DoInitialize; override;
@@ -81,7 +83,9 @@ uses
     Core.Interfaces.Services,
     SecurityScanner,
     System.Diagnostics,
+    System.IOUtils,
     System.SysUtils,
+    Vcl.Dialogs,
     Winapi.Windows
     ;
 
@@ -197,6 +201,7 @@ begin
     Generation := FScanGeneration;
     FScanInProgress := True;
     bRescan.Enabled := False;
+    bExportJson.Enabled := False;
     cbFilter.Enabled := False;
     bClose.Enabled := False;
     sbBottom.SimpleText := TUIStateLoader.GetMessage('Security.ReportScanning');
@@ -278,6 +283,7 @@ begin
     FSnippetCount := Outcome.SnippetCount;
 
     ApplyFilter;
+    bExportJson.Enabled := True;
 
     if Length(FFindings) > 0 then
         lbSummary.Caption := TUIStateLoader.GetMessage('Security.ReportSummary',
@@ -347,6 +353,34 @@ end;
 procedure TSecurityReportForm.bRescanClick(Sender: TObject);
 begin
     StartScan;
+end;
+
+procedure TSecurityReportForm.bExportJsonClick(Sender: TObject);
+var
+    SaveDlg: TSaveDialog;
+begin
+    if FScanInProgress or not bExportJson.Enabled then
+        Exit;
+
+    SaveDlg := TSaveDialog.Create(Self);
+    try
+        SaveDlg.Title := TUIStateLoader.GetMessage('Security.ReportExportTitle');
+        SaveDlg.Filter := 'JSON (*.json)|*.json';
+        SaveDlg.DefaultExt := 'json';
+        SaveDlg.FileName := 'security-report.json';
+        SaveDlg.Options := SaveDlg.Options + [ofOverwritePrompt, ofPathMustExist];
+        if SaveDlg.Execute(Handle) then
+        try
+            TFile.WriteAllBytes(SaveDlg.FileName,
+                TEncoding.UTF8.GetBytes(SecurityReportToJson(FFindings)));
+        except
+            on E: Exception do
+                MessagesHandler.ShowError(TUIStateLoader.GetMessage(
+                    'Security.ReportExportError', [E.Message]));
+        end;
+    finally
+        SaveDlg.Free;
+    end;
 end;
 
 procedure TSecurityReportForm.cbFilterChange(Sender: TObject);
