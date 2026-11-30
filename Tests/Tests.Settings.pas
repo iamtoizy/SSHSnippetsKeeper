@@ -4,8 +4,12 @@ interface
 
 uses
     DUnitX.TestFramework,
+    Core.Interfaces.App,
     Core.Interfaces.Settings,
     Common.Settings,
+    FireDAC.Comp.Client,
+    SettingsFormUI,
+    Vcl.ExtCtrls,
     System.SysUtils
     ;
 
@@ -170,6 +174,32 @@ type
     end;
 
     [TestFixture]
+    TSettingsFormDirtyTests = class(TObject)
+    private
+        FConn: TFDConnection;
+        FContext: IAppContext;
+        FForm: TSettingsForm;
+        FNavTimer: TTimer;
+        FSnapshotBefore: string;
+        FSnapshotAfter: string;
+        FDirtyBeforeClose: Boolean;
+        procedure ExecSchema;
+        procedure NavigateAndClose(Sender: TObject);
+    public
+        [Setup]
+        procedure Setup;
+        [TearDown]
+        procedure TearDown;
+
+        [Test]
+        procedure NavigateCategories_NoEdits_StaysClean;
+        [Test]
+        procedure NavigateAfterEdit_StaysDirty;
+        [Test]
+        procedure ExecuteModal_NavigateCategories_NoEdits_StaysClean;
+    end;
+
+    [TestFixture]
     TSettingsRecentDatabasesTests = class(TObject)
     private
         function SettingsPath: string;
@@ -205,7 +235,12 @@ uses
     Common.Helpers,
     Data.Database.Security,
     Common.JsonSerializer,
-    SettingsFormUI,
+    Common.VCLStyleService,
+    Core.AppContext,
+    FireDAC.Comp.Script,
+    Tests.MarkdownImporter,
+    Vcl.Controls,
+    Vcl.Forms,
     System.Classes,
     System.IOUtils,
     System.JSON,
@@ -1504,6 +1539,195 @@ begin
     finally
         Form.Free;
     end;
+end;
+
+{ TSettingsFormDirtyTests }
+
+procedure TSettingsFormDirtyTests.ExecSchema;
+var
+    Dir, Path: string;
+    Script: TFDScript;
+begin
+    Dir := TPath.GetDirectoryName(ParamStr(0));
+    repeat
+        Path := TPath.Combine(Dir, TPath.Combine('Database', 'Schema', '000_schema_init.sql'));
+        if TFile.Exists(Path) then
+            Break;
+        Dir := TPath.GetDirectoryName(Dir);
+    until Dir = '';
+    Assert.IsTrue(TFile.Exists(Path), 'Database schema not found: ' + Path);
+
+    Script := TFDScript.Create(nil);
+    try
+        Script.Connection := FConn;
+        Script.SQLScripts.Add.SQL.Text := TFile.ReadAllText(Path, TEncoding.UTF8);
+        Script.ExecuteAll;
+    finally
+        Script.Free;
+    end;
+end;
+
+procedure TSettingsFormDirtyTests.Setup;
+var
+    Styles: TStringList;
+    S: TAppSettings;
+begin
+    FConn := TFDConnection.Create(nil);
+    FConn.Params.Add('DriverID=SQLite');
+    FConn.Params.Add('Database=:memory:');
+    FConn.Connected := True;
+    FConn.ExecSQL('PRAGMA foreign_keys = ON');
+    ExecSchema;
+
+    FContext := TAppContext.Create(TTestDatabaseManager.Create, FConn,
+        TTestSettings.Create, nil, TTestMessages.Create, nil);
+
+    Styles := TStringList.Create;
+    try
+        TVCLStyleService.FillStyleList(Styles);
+        S := FContext.SettingsManager.Data;
+        if Styles.Count > 1 then
+            S.UISettings.VCLStyle := Styles[1]
+        else
+            S.UISettings.VCLStyle := '';
+
+        // Значения из реального settings.json пользователя: без них тест
+        // не ловит расхождения комбо, зависящие от загруженных настроек
+        S.CurrentLanguage := 'ru';
+        S.SyncOnStart := False;
+        S.SyncOnExit := False;
+        S.AutoExportEnabled := True;
+        S.AutoExportIntervalMinutes := 30;
+        S.AutoExportDefined := True;
+        S.TagsMatchAll := False;
+        S.SecurityScanStrict := True;
+        S.SecurityBackgroundScanEnabled := True;
+        S.SecurityBackgroundScanIntervalMinutes := 30;
+        S.SecurityBackgroundScanDefined := True;
+        S.DbLauncherShowMode := LAUNCHER_SHOW_ALWAYS;
+        S.DbLauncherDefined := True;
+        S.Backup.Enabled := True;
+        S.Backup.IntervalSeconds := 86400;
+        S.Backup.Keep := 3;
+        S.BackupDefined := True;
+        S.UISettings.SnippetListColumns := 7;
+        S.UISettings.SnippetListColumnsDefined := True;
+        S.Local.TimeoutMs := DEFAULT_LOCAL_TIMEOUT_MS;
+        S.Local.MaxOutputBytes := DEFAULT_LOCAL_MAX_OUTPUT_BYTES;
+        S.Local.Mode := LOCAL_MODE_STDOUT;
+        S.Local.Defined := True;
+        S.Hotkeys.QuickSearch.Modifiers := 1;
+        S.Hotkeys.QuickSearch.Key := Ord('Q');
+        S.Hotkeys.QuickSearch.Enabled := True;
+        S.Hotkeys.PasswordGen.Modifiers := 3;
+        S.Hotkeys.PasswordGen.Key := Ord('G');
+        S.Hotkeys.PasswordGen.Enabled := True;
+        S.Hotkeys.RepeatLast.Modifiers := 1;
+        S.Hotkeys.RepeatLast.Key := Ord('V');
+        S.Hotkeys.RepeatLast.Enabled := True;
+        S.Hotkeys.FavoriteSlots.Modifiers := 1;
+        S.Hotkeys.FavoriteSlots.Key := Ord('1');
+        S.Hotkeys.FavoriteSlots.Enabled := True;
+        FContext.SettingsManager.Data := S;
+        TVCLStyleService.ApplyStyle(S.UISettings.VCLStyle);
+    finally
+        Styles.Free;
+    end;
+
+    FForm := TSettingsForm.Create(nil);
+    FForm.Initialize(FContext);
+    FForm.WarmUpPaint;
+    FForm.PrepareGuardedShow;
+    FForm.Show;
+    Application.ProcessMessages;
+end;
+
+procedure TSettingsFormDirtyTests.TearDown;
+begin
+    FreeAndNil(FNavTimer);
+    FreeAndNil(FForm);
+    FContext := nil;
+    TVCLStyleService.ApplyStyle('');
+    FreeAndNil(FConn);
+end;
+
+procedure TSettingsFormDirtyTests.NavigateAndClose(Sender: TObject);
+var
+    I: Integer;
+    SettingsForm: TSettingsForm;
+begin
+    FNavTimer.Enabled := False;
+    SettingsForm := nil;
+    for I := 0 to Screen.FormCount - 1 do
+        if Screen.Forms[I] is TSettingsForm then
+        begin
+            SettingsForm := TSettingsForm(Screen.Forms[I]);
+            Break;
+        end;
+
+    if SettingsForm = nil then
+        Exit;
+
+    FSnapshotBefore := SettingsForm.BuildUISnapshot;
+    for I := 0 to SettingsForm.lvNav.Items.Count - 1 do
+    begin
+        SettingsForm.lvNav.ItemIndex := I;
+        SettingsForm.lvNavChange(SettingsForm.lvNav);
+        Application.ProcessMessages;
+    end;
+    FSnapshotAfter := SettingsForm.BuildUISnapshot;
+    FDirtyBeforeClose := SettingsForm.IsUIChanged;
+    SettingsForm.ModalResult := mrCancel;
+end;
+
+procedure TSettingsFormDirtyTests.NavigateCategories_NoEdits_StaysClean;
+var
+    InitialSnapshot: string;
+    CanClose: Boolean;
+    I: Integer;
+begin
+    InitialSnapshot := FForm.BuildUISnapshot;
+    Assert.IsFalse(FForm.IsUIChanged, 'открытие настроек без правок не должно помечать форму');
+    CanClose := True;
+    FForm.FormCloseQuery(FForm, CanClose);
+    Assert.IsTrue(CanClose, 'закрытие без правок не должно показывать предупреждение');
+
+    for I := 0 to FForm.lvNav.Items.Count - 1 do
+    begin
+        FForm.lvNav.ItemIndex := I;
+        FForm.lvNavChange(FForm.lvNav);
+        Assert.AreEqual(InitialSnapshot, FForm.BuildUISnapshot,
+            'переход на раздел ' + IntToStr(I) + ' не должен менять снимок UI');
+    end;
+
+    Assert.IsFalse(FForm.IsUIChanged, 'переходы по разделам не должны вызывать предупреждение');
+end;
+
+procedure TSettingsFormDirtyTests.NavigateAfterEdit_StaysDirty;
+begin
+    FForm.cbTagsMatchAll.Checked := not FForm.cbTagsMatchAll.Checked;
+    Assert.IsTrue(FForm.IsUIChanged, 'правка должна помечать форму');
+
+    FForm.lvNav.ItemIndex := 1;
+    FForm.lvNavChange(FForm.lvNav);
+
+    Assert.IsTrue(FForm.IsUIChanged,
+        'переход после правки не должен скрывать несохранённые изменения');
+end;
+
+procedure TSettingsFormDirtyTests.ExecuteModal_NavigateCategories_NoEdits_StaysClean;
+begin
+    FNavTimer := TTimer.Create(nil);
+    FNavTimer.Interval := 200;
+    FNavTimer.OnTimer := NavigateAndClose;
+    FNavTimer.Enabled := True;
+
+    TSettingsForm.ExecuteModal(nil, FContext);
+
+    Assert.AreEqual(FSnapshotBefore, FSnapshotAfter,
+        'реальный ShowModal: переходы по разделам не должны менять снимок UI');
+    Assert.IsFalse(FDirtyBeforeClose,
+        'реальный ShowModal: закрытие без правок не должно показывать предупреждение');
 end;
 
 { TSettingsRecentDatabasesTests }

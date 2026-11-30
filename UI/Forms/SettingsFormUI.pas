@@ -248,15 +248,15 @@ type
         // Санити-чек сохранения: текст предупреждения о класс-фильтрах,
         // скрывающих все открытые окна процесса; '' = проблем нет
         function BuildClassHiddenWarning(const AApps: TArray<TAllowedApplicationsItem>): string;
-        function BuildUISnapshot: string;
         procedure CaptureSnapshot;
-        function IsUIChanged: Boolean;
         function ResolveHotkey(HotKeyCtrl: THotKey; Enabled: Boolean; const Saved: THotkeyConfig): THotkeyConfig;
     protected
         procedure DoInitialize; override;
         procedure DoStyleRecreated; override;
     public
         procedure ApplyLanguage; override;
+        function BuildUISnapshot: string;
+        function IsUIChanged: Boolean;
         constructor Create(AOwner: TComponent); override;
         destructor Destroy; override;
         class property LastNavigateSnippetID: Integer read FNavigateToSnippetID;
@@ -361,12 +361,23 @@ begin
 end;
 
 procedure TSettingsForm.lvNavChange(Sender: TObject);
+var
+    WasClean: Boolean;
 begin
     if FNavUpdating then
         Exit;
 
     if (lvNav.ItemIndex >= 0) and (lvNav.ItemIndex < pcSettings.PageCount) then
+    begin
+        // Смена страницы может задеть контролы (фокус, стили, HotKey) и
+        // изменить снимок без участия пользователя. Если до перехода правок
+        // не было, переснимаем baseline; если правки были - оставляем его,
+        // чтобы предупреждение о несохранённых изменениях не пропало.
+        WasClean := not IsUIChanged;
         pcSettings.ActivePage := pcSettings.Pages[lvNav.ItemIndex];
+        if WasClean then
+            CaptureSnapshot;
+    end;
 end;
 
 procedure TSettingsForm.ApplyLanguage;

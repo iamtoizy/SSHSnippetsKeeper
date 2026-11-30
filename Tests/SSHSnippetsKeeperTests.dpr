@@ -124,6 +124,7 @@ begin
         TDUnitX.RegisterTestFixture(TSettingsDbLauncherTests);
         TDUnitX.RegisterTestFixture(TSettingsLocalTests);
         TDUnitX.RegisterTestFixture(TSettingsFormDFMTests);
+        TDUnitX.RegisterTestFixture(TSettingsFormDirtyTests);
         TDUnitX.RegisterTestFixture(TDbCryptoPbkdf2Tests);
         TDUnitX.RegisterTestFixture(TDbCryptoGcmTests);
         TDUnitX.RegisterTestFixture(TDbCryptoKeyFileTests);

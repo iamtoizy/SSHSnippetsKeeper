@@ -61,7 +61,7 @@
 | 6 | CLI -search/-list/-export JSON | готово | -list/-search в stdout, -export в файл, -fts/-limit/-user, 3 новых теста |
 | 7 | Ленивый hint-кэш | пропущено | риск инвалидации выше выгоды |
 | 8 | Документация и справка | готово | README: LOCAL 2.0, поиск, CLI, левая навигация; HelpText и новые ключи в трёх локалях |
-| 9 | Финальные сборка и тесты | готово | сборки успешны, тесты 754/754; .res откащены |
+| 9 | Финальные сборка и тесты | готово | сборки успешны, тесты 757/757; .res откащены |
 
 ## Точки расширения по результатам исследований
 
@@ -76,7 +76,7 @@
 - Изменено: `Common/Common.CmdLine.pas`, `Common/Common.Helpers.pas`, `Common/Common.QueryLanguage.pas`, `Common/Common.Settings.pas`, `Core/Core.Interfaces.Settings.pas`, `Core/Services/SecurityScanner.pas`, `Data/Repositories/SnippetRepository.pas`, `Data/Data.Database.Migrations.pas`, `MacroEngine/MacroActions.pas`, `MacroEngine/MacroInputTypes.pas`, `UI/Controllers/SnippetRunner.pas`, `UI/Forms/SettingsFormUI.pas`, `UI/Forms/SettingsFormUI.dfm`, `Assets/ExeData/settings.template.json`, `SSHSnippetsKeeper.dpr`, `README.md`, три файла локализации, `Tests/Tests.CmdLine.pas`, `Tests/Tests.ConsoleCommands.pas` (новый), `Tests/Tests.Helpers.pas`, `Tests/Tests.JsonSerializer.pas`, `Tests/Tests.MacroInputTypes.pas`, `Tests/Tests.QueryLanguage.pas`, `Tests/Tests.SearchTags.pas`, `Tests/Tests.SecurityReport.pas`, `Tests/Tests.Settings.pas`, `Tests/SSHSnippetsKeeperTests.dpr`, этот файл прогресса. CLI-команды и справка добавлены в `CmdLine.HelpText` всех трёх локалей.
 - Untracked без изменений: `.kilo/`, `.rufp/`, `Assets/ExeData/snippets-db-key-2026-11-22_16-16-13.json`.
 - Generated `.res` после сборки возвращены через `git checkout --`.
-- Тесты: **754/754**, сборки тестов и приложения Debug/Win64 успешны. Добавлен тест загрузки DFM `SettingsForm`, который ловит ошибки свойств до открытия формы в UI.
+- Тесты: **757/757**, сборки тестов и приложения Debug/Win64 успешны. Добавлены тесты загрузки DFM `SettingsForm`, переходов по разделам без правок, сохранения «грязного» состояния после правки и реального `ExecuteModal`.
 - `doctor` проверен вручную: текстовый и JSON вывод, exit code 4 для отсутствующего `-db` файла.
 
 ## Следующий шаг
@@ -94,3 +94,5 @@
 - 2026-11-29, после UI LOCAL: сборки успешны, тесты 753/753 (+1 тест шаблона). Добавлена вкладка «Локальные команды» с комбо таймаута/лимита/режима, дефолты в settings.template.json и три локали; GUI smoke-тест пройден.
 - 2026-11-29, после левой навигации: сборки успешны, тесты 753/753. `TPageControl` keep-all-pages с `TabVisible=False`, слева `lvNav` на 170 px, ширина диалога 800 px, кнопки внизу справа; caption'ы берутся из уже переведённых вкладок, новые ключи не нужны. GUI smoke-тест пройден.
 - 2026-11-29, исправление `EReadError` в `SettingsForm`: VCL `TListView` не имеет свойства `ShowColumns`; заменено на `ViewStyle=vsList` без колонок. `lvNavChange` перенесён в `published`, иначе DFM не мог привязать `OnChange`. Добавлен тест `TSettingsFormDFMTests.CreateDestroy_LoadsDFM`; тесты 754/754, сборки успешны.
+- 2026-11-30, коммит `d3f73e9` отправлен в `origin/main` (включая ALLOWED-фикс `031965e` и весь SRE/CLI/LOCAL/UI-набор).
+- 2026-11-30, ложное предупреждение «есть несохранённые изменения» при переходе по разделам настроек: `lvNavChange` теперь переснимает baseline только если до перехода правок не было; если пользователь уже что-то изменил, baseline остаётся прежним и предупреждение сохраняется. Добавлены регрессионные тесты, тесты 757/757, сборки успешны.
