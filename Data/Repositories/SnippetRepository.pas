@@ -1010,14 +1010,16 @@ begin
 
         if Length(Query.CategoryValues) > 0 then
         begin
-            Sb.Append('AND s.category_id IN (SELECT id FROM snippet_categories WHERE (name LIKE ? COLLATE NOCASE ESCAPE ''\'') ');
+            // UNION (не UNION ALL) обрывает возможные циклы parent_id
+            Sb.Append('AND EXISTS (WITH RECURSIVE category_tree(id) AS (SELECT id FROM snippet_categories WHERE (name LIKE ? COLLATE NOCASE ESCAPE ''\'') ');
             Params.Add('%' + EscapeLike(Query.CategoryValues[0]) + '%');
             for I := 1 to High(Query.CategoryValues) do
             begin
                 Sb.Append('OR (name LIKE ? COLLATE NOCASE ESCAPE ''\'') ');
                 Params.Add('%' + EscapeLike(Query.CategoryValues[I]) + '%');
             end;
-            Sb.Append(') ');
+            Sb.Append('UNION SELECT c.id FROM snippet_categories c JOIN category_tree t ON c.parent_id = t.id) ');
+            Sb.Append('SELECT 1 FROM category_tree WHERE id = s.category_id) ');
         end;
 
         // Язык у сниппета один, поэтому несколько lang: объединяются через OR

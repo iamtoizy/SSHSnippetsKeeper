@@ -18,6 +18,8 @@ type
         procedure ExecScript(const Filenames: array of string);
         function AddSnippet(const Title, Content: string; UserID: Integer = 1;
             const Language: string = ''): Integer;
+        function AddSnippetInCategory(const Title, Content: string; CategoryID,
+            UserID: Integer): Integer;
         procedure AddTag(SnippetID: Integer; const TagName: string);
         procedure SetDates(SnippetID: Integer; CreatedAt, UpdatedAt: Int64);
         procedure AddFavorite(SnippetID: Integer; UserID: Integer);
@@ -43,6 +45,12 @@ type
         procedure AdvancedText_Exclusion_ByTag;
         [Test]
         procedure AdvancedText_TagFilter_Unchanged;
+        [Test]
+        procedure Advanced_CatFilter_IncludesDescendants;
+        [Test]
+        procedure Advanced_CatFilter_CaseInsensitiveAndKeepsUncategorized;
+        [Test]
+        procedure Advanced_CatFilter_MultipleValuesAreOr;
         [Test]
         procedure AdvancedFTS_BareWord_FindsByTag;
         [Test]
@@ -180,6 +188,13 @@ begin
         FConn.ExecSQL('UPDATE snippets SET language = ? WHERE id = ?', [Language, Result]);
 end;
 
+function TSearchTagsTests.AddSnippetInCategory(const Title, Content: string;
+    CategoryID, UserID: Integer): Integer;
+begin
+    Result := AddSnippet(Title, Content, UserID);
+    FConn.ExecSQL('UPDATE snippets SET category_id = ? WHERE id = ?', [CategoryID, Result]);
+end;
+
 procedure TSearchTagsTests.AddTag(SnippetID: Integer; const TagName: string);
 begin
     FConn.ExecSQL('INSERT OR IGNORE INTO tags (name) VALUES (?)', [TagName]);
@@ -287,6 +302,58 @@ begin
     Found := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('tag:deploy'), False, 1);
     Assert.AreEqual(1, Integer(Length(Found)));
     Assert.AreEqual('run script', Found[0].Title);
+end;
+
+procedure TSearchTagsTests.Advanced_CatFilter_IncludesDescendants;
+var
+    Found: TArray<TSnippetDTO>;
+begin
+    FConn.ExecSQL('INSERT INTO snippet_categories (id, user_id, name, parent_id) VALUES (1, 1, ''Net'', NULL)');
+    FConn.ExecSQL('INSERT INTO snippet_categories (id, user_id, name, parent_id) VALUES (2, 1, ''WiFi'', 1)');
+    FConn.ExecSQL('INSERT INTO snippet_categories (id, user_id, name, parent_id) VALUES (3, 1, ''Guest'', 2)');
+    FConn.ExecSQL('INSERT INTO snippet_categories (id, user_id, name, parent_id) VALUES (4, 1, ''Storage'', NULL)');
+
+    AddSnippetInCategory('root cmd', 'echo root', 1, 1);
+    AddSnippetInCategory('child cmd', 'echo child', 2, 1);
+    AddSnippetInCategory('grandchild cmd', 'echo grandchild', 3, 1);
+    AddSnippetInCategory('storage cmd', 'echo storage', 4, 1);
+
+    Found := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('cat:net'), False, 1);
+    Assert.AreEqual(3, Integer(Length(Found)));
+
+    Found := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('cat:net'), True, 1);
+    Assert.AreEqual(3, Integer(Length(Found)));
+end;
+
+procedure TSearchTagsTests.Advanced_CatFilter_CaseInsensitiveAndKeepsUncategorized;
+var
+    Found: TArray<TSnippetDTO>;
+begin
+    FConn.ExecSQL('INSERT INTO snippet_categories (id, user_id, name) VALUES (1, 1, ''Network'')');
+    AddSnippetInCategory('case cat', 'echo case', 1, 1);
+    AddSnippet('plain uncategorized', 'echo plain');
+
+    Found := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('CAT:network'), False, 1);
+    Assert.AreEqual(1, Integer(Length(Found)));
+    Assert.AreEqual('case cat', Found[0].Title);
+
+    Found := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('plain'), False, 1);
+    Assert.AreEqual(1, Integer(Length(Found)));
+    Assert.AreEqual('plain uncategorized', Found[0].Title);
+end;
+
+procedure TSearchTagsTests.Advanced_CatFilter_MultipleValuesAreOr;
+var
+    Found: TArray<TSnippetDTO>;
+begin
+    FConn.ExecSQL('INSERT INTO snippet_categories (id, user_id, name) VALUES (1, 1, ''Net'')');
+    FConn.ExecSQL('INSERT INTO snippet_categories (id, user_id, name) VALUES (2, 1, ''Storage'')');
+    AddSnippetInCategory('net cmd', 'echo net', 1, 1);
+    AddSnippetInCategory('storage cmd', 'echo storage', 2, 1);
+    AddSnippet('other cmd', 'echo other');
+
+    Found := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('cat:net cat:storage'), False, 1);
+    Assert.AreEqual(2, Integer(Length(Found)));
 end;
 
 procedure TSearchTagsTests.AdvancedFTS_BareWord_FindsByTag;
