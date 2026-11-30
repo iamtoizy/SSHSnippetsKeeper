@@ -48,6 +48,7 @@ type
         function GetOpenAllowedWindows: TArray<TWindowMonitorInfo>;
         function GetVisibleWindowsInfo: TArray<TWindowMonitorInfo>;
         function GetCurrentForegroundWindow: TWindowMonitorInfo;
+        function TryGetAllowedTarget(AHWND: THandle; out Info: TWindowMonitorInfo): Boolean;
         function CanAutoType: Boolean;
         function ActivateWindow(AWindowInfo: TWindowMonitorInfo): Boolean;
 
@@ -300,6 +301,13 @@ begin
     FAllowedProcesses.Clear;
 end;
 
+function TWindowMonitor.TryGetAllowedTarget(AHWND: THandle; out Info: TWindowMonitorInfo): Boolean;
+begin
+    Info := GetWindowInfo(AHWND);
+    Result := (Info.PID <> 0) and (Info.ExeName <> '') and IsWindow(AHWND) and
+        IsWindowAllowed(Info.ExeName, Info.WindowClass, Info.WindowTitle);
+end;
+
 function TWindowMonitor.GetWindowInfo(HWND: THandle): TWindowMonitorInfo;
 var
     hProcess: THandle;
@@ -322,8 +330,8 @@ begin
     if GetClassName(HWND, ClassBuffer, SizeOf(ClassBuffer) div SizeOf(Char)) > 0 then
         Result.WindowClass := ClassBuffer;
 
-    GetWindowText(HWND, TitleBuffer, SizeOf(TitleBuffer) div SizeOf(Char));
-    Result.WindowTitle := TitleBuffer;
+    if GetWindowText(HWND, TitleBuffer, SizeOf(TitleBuffer) div SizeOf(Char)) > 0 then
+        Result.WindowTitle := TitleBuffer;
 
     GetWindowThreadProcessId(HWND, @Result.PID);
     if Result.PID = 0 then

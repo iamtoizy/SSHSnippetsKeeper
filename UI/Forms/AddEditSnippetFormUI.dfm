@@ -162,6 +162,16 @@ object AddEditSnippetForm: TAddEditSnippetForm
       TabOrder = 2
       OnClick = bHistoryClick
     end
+    object bTargets: TButton
+      Left = 232
+      Top = 3
+      Width = 115
+      Height = 25
+      Anchors = [akTop, akRight]
+      Caption = 'bTargets'
+      TabOrder = 4
+      OnClick = bTargetsClick
+    end
     object bDiff: TButton
       Left = 353
       Top = 3

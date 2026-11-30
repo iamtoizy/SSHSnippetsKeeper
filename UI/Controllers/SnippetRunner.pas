@@ -23,8 +23,8 @@ type
         function BuildMacroContext(SnippetID: Integer; TargetHWND: HWND): TMacroContext;
         function ValidateBeforeType(const Snippet: TSnippetDTO;
             AAskGuard: Boolean): Boolean;
-        procedure TypeIntoWindow(const Snippet: TSnippetDTO; TargetHWND: HWND);
-        procedure DoExecuteInWindow(const Snippet: TSnippetDTO; TargetHWND: HWND);
+        function TypeIntoWindow(const Snippet: TSnippetDTO; TargetHWND: HWND): Boolean;
+        function DoExecuteInWindow(const Snippet: TSnippetDTO; TargetHWND: HWND): Boolean;
         function IsTypingBlocked: Boolean;
         // DEBUG-страж контракта IsExecuting; в RELEASE вырождается в NOP
         class procedure CheckUIThread; static;
@@ -45,7 +45,7 @@ type
         constructor Create(UserID: Integer; AppContext: IAppContext);
         function PickTargetWindow(out TargetHWND: HWND): Boolean;
         procedure ExecuteSnippet(const Snippet: TSnippetDTO);
-        procedure ExecuteSnippetInWindow(const Snippet: TSnippetDTO; TargetHWND: HWND);
+        function ExecuteSnippetInWindow(const Snippet: TSnippetDTO; TargetHWND: HWND): Boolean;
         // Предпросмотр без выбора окна и без печати
         procedure DryRunSnippet(const Snippet: TSnippetDTO);
     end;
@@ -57,6 +57,7 @@ uses
     ChooseTerminalWindowUI,
     Common.Localization,
     DryRunFormUI,
+    HostRepository,
     InputFormUI,
     MacroStopPanelUI,
     ParamsFormUI,
@@ -286,13 +287,47 @@ begin
     Result := True;
 end;
 
-procedure TSnippetRunner.TypeIntoWindow(const Snippet: TSnippetDTO; TargetHWND: HWND);
+function TSnippetRunner.TypeIntoWindow(const Snippet: TSnippetDTO; TargetHWND: HWND): Boolean;
 var
     Context: TMacroContext;
     Panel: TMacroStopPanel;
     ShowPanel: Boolean;
     WindowHelper: IWindowHelper;
+    TargetInfo, OtherWindow: TWindowMonitorInfo;
+    AmbiguousWindow: Boolean;
+    Reason: string;
 begin
+    Result := False;
+    if not Assigned(GWinMonitor) or not GWinMonitor.TryGetAllowedTarget(TargetHWND, TargetInfo) then
+    begin
+        FAppContext.MessagesHandler.ShowInfo(TUIStateLoader.GetMessage('Terminal.TargetDenied'));
+        Exit;
+    end;
+    try
+        AmbiguousWindow := False;
+        for OtherWindow in GWinMonitor.GetVisibleWindowsInfo do
+            if (OtherWindow.HWND <> TargetHWND) and
+                SameText(OtherWindow.WindowTitle, TargetInfo.WindowTitle) and
+                SameText(OtherWindow.WindowClass, TargetInfo.WindowClass) and
+                SameText(OtherWindow.ExeName, TargetInfo.ExeName) then
+            begin
+                AmbiguousWindow := True;
+                Break;
+            end;
+        if not AllowsSnippetTarget(FAppContext.DBConnection, Snippet.ID, Snippet.UserID,
+            TargetInfo, Reason, AmbiguousWindow) then
+        begin
+            FAppContext.MessagesHandler.ShowInfo(TUIStateLoader.GetMessage(Reason));
+            Exit;
+        end;
+    except
+        on E: Exception do
+        begin
+            FAppContext.MessagesHandler.ShowError(TUIStateLoader.GetMessage('Terminal.TargetRuleError'));
+            Exit;
+        end;
+    end;
+
     // Блокируем смену фокуса для нашего процесса (ASFW_ANY = 2)
     // Это не позволит MainForm "выпрыгнуть" вперед при переключении
     LockSetForegroundWindow(LSFW_LOCK);
@@ -343,6 +378,7 @@ begin
 
         try
             WindowHelper.TypeTextIntoWindowWithContext(Snippet.Content, Context);
+            Result := True;
 
             if ShowPanel then
             begin
@@ -412,8 +448,9 @@ begin
     end;
 end;
 
-procedure TSnippetRunner.ExecuteSnippetInWindow(const Snippet: TSnippetDTO; TargetHWND: HWND);
+function TSnippetRunner.ExecuteSnippetInWindow(const Snippet: TSnippetDTO; TargetHWND: HWND): Boolean;
 begin
+    Result := False;
     CheckUIThread;
     // Защита от повторного входа: см. ExecuteSnippet
     if IsExecuting then
@@ -429,14 +466,15 @@ begin
         if IsTypingBlocked then
             Exit;
 
-        DoExecuteInWindow(Snippet, TargetHWND);
+        Result := DoExecuteInWindow(Snippet, TargetHWND);
     finally
         IsExecuting := False;
     end;
 end;
 
-procedure TSnippetRunner.DoExecuteInWindow(const Snippet: TSnippetDTO; TargetHWND: HWND);
+function TSnippetRunner.DoExecuteInWindow(const Snippet: TSnippetDTO; TargetHWND: HWND): Boolean;
 begin
+    Result := False;
     if not ValidateBeforeType(Snippet, True) then
         Exit;
 
@@ -448,7 +486,7 @@ begin
         Exit;
     end;
 
-    TypeIntoWindow(Snippet, TargetHWND);
+    Result := TypeIntoWindow(Snippet, TargetHWND);
 end;
 
 procedure TSnippetRunner.DryRunSnippet(const Snippet: TSnippetDTO);

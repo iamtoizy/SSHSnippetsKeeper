@@ -246,7 +246,8 @@ begin
 
             with TSnippetRunner.Create(RunnerID, AppContext) do
             try
-                ExecuteSnippetInWindow(Snippet, TargetHWND);
+                if not ExecuteSnippetInWindow(Snippet, TargetHWND) then
+                    Break;
             finally
                 Free;
             end;

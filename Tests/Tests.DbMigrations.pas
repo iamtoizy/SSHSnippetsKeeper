@@ -30,6 +30,9 @@ type
         procedure EmptyDB_CatchesUpToCurrentVersion;
 
         [Test]
+        procedure V014_UpgradesToHostInventory;
+
+        [Test]
         procedure MigratedSchema_MatchesBaselineObjects;
 
         [Test]
@@ -196,6 +199,34 @@ begin
 
         Assert.AreEqual(1, Integer(FConn.ExecSQLScalar(
             'SELECT COUNT(*) FROM service_flags WHERE name = ''history_suppressed''')));
+    finally
+        Migrator.Free;
+    end;
+end;
+
+procedure TDbMigrationTests.V014_UpgradesToHostInventory;
+var
+    Migrator: TDatabaseMigrator;
+    TableName: string;
+begin
+    ApplyBaselineScript;
+    for TableName in ['snippet_window_rules', 'host_window_rules', 'snippet_hosts',
+        'host_group_links', 'host_groups', 'hosts'] do
+        FConn.ExecSQL('DROP TABLE ' + TableName);
+    FConn.ExecSQL('PRAGMA user_version = 14');
+    FConn.ExecSQL('INSERT INTO users(id, name) VALUES(555, ''migration workspace'')');
+    FConn.ExecSQL('INSERT INTO snippets(id, user_id, content) VALUES(555, 555, ''old snippet'')');
+    Migrator := TDatabaseMigrator.Create(FConn, ':memory:', LoadMigrationSQL);
+    try
+        Migrator.Run;
+        Assert.AreEqual(15, Integer(FConn.ExecSQLScalar('PRAGMA user_version')));
+        Assert.AreEqual('old snippet', string(FConn.ExecSQLScalar(
+            'SELECT content FROM snippets WHERE id = 555')));
+        FConn.ExecSQL('INSERT INTO hosts(id, user_id, name, hostname) VALUES(10, 555, ''test'', ''test.invalid'')');
+        FConn.ExecSQL('INSERT INTO snippet_hosts(snippet_id, host_id) VALUES(555, 10)');
+        FConn.ExecSQL('INSERT INTO snippet_window_rules(snippet_id, effect, title_pattern) VALUES(555, ''deny'', ''prod'')');
+        FConn.ExecSQL('DELETE FROM hosts WHERE id = 10');
+        Assert.AreEqual(0, Integer(FConn.ExecSQLScalar('SELECT COUNT(*) FROM snippet_hosts')));
     finally
         Migrator.Free;
     end;

@@ -57,6 +57,8 @@ uses
    Common.DbCrypto in 'Common\Common.DbCrypto.pas',
   Core.Entities.Snippet in 'Core\Entities\Core.Entities.Snippet.pas',
   SnippetRepository in 'Data\Repositories\SnippetRepository.pas',
+  HostRepository in 'Data\Repositories\HostRepository.pas',
+  SnippetTargetsUI in 'UI\Forms\SnippetTargetsUI.pas',
   SnippetHistoryRepository in 'Data\Repositories\SnippetHistoryRepository.pas',
   Core.Entities.Tag in 'Core\Entities\Core.Entities.Tag.pas',
   Core.Entities.Category in 'Core\Entities\Core.Entities.Category.pas',

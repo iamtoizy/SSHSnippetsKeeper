@@ -26,6 +26,7 @@ type
         // Неинтерактивные команды над библиотекой сниппетов
         SearchQuery: string;
         List: Boolean;
+        Hosts: Boolean;
         ExportPath: string;
         UseFTS: Boolean;
         Limit: Integer; // 0 = без явного ограничения
@@ -149,6 +150,8 @@ begin
                 Result.SearchQuery := Value
             else if Name = 'list' then
                 Result.List := True
+            else if Name = 'hosts' then
+                Result.Hosts := True
             else if Name = 'export' then
                 Result.ExportPath := Value
             else if Name = 'fts' then
@@ -172,7 +175,7 @@ end;
 function TCmdLineParams.HasConsoleCommand: Boolean;
 begin
     Result := Migrate or Backup or CheckDB or Version or Help or Doctor or
-        List or (NewDB <> '') or (SearchQuery <> '') or (ExportPath <> '') or
+        List or Hosts or (NewDB <> '') or (SearchQuery <> '') or (ExportPath <> '') or
         (RunSnippetID <> 0);
 end;
 

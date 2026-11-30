@@ -1022,6 +1022,22 @@ begin
             Sb.Append('SELECT 1 FROM category_tree WHERE id = s.category_id) ');
         end;
 
+        if Length(Query.HostValues) > 0 then
+        begin
+            Sb.Append('AND EXISTS (SELECT 1 FROM snippet_hosts sh JOIN hosts h ON h.id = sh.host_id ' +
+                'WHERE sh.snippet_id = s.id AND h.user_id = s.user_id AND (');
+            for I := 0 to High(Query.HostValues) do
+            begin
+                if I > 0 then
+                    Sb.Append(' OR ');
+                Sb.Append('(h.name LIKE ? ESCAPE ''\'' OR h.hostname LIKE ? ESCAPE ''\'')');
+                Safe := '%' + EscapeLike(Query.HostValues[I]) + '%';
+                Params.Add(Safe);
+                Params.Add(Safe);
+            end;
+            Sb.Append(')) ');
+        end;
+
         // Язык у сниппета один, поэтому несколько lang: объединяются через OR
         if Length(Query.LanguageValues) > 0 then
         begin

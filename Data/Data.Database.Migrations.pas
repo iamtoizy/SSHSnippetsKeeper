@@ -27,7 +27,7 @@ const
     //   5) синхронизировать "PRAGMA user_version" в Database\Schema\000_schema_init.sql
     // Экспортирована в interface, потому что Tests.DbMigrations обращается к ней
     // напрямую через uses. Из implementation тесты не увидят эту константу.
-    APP_DB_VERSION = 14;
+    APP_DB_VERSION = 15;
 
     // Сколько последних резервных копий хранится рядом с файлом БД
     // Экспортирована для тестов (Tests.DbMigrations)
@@ -225,7 +225,7 @@ const
     // Реестр применяемых миграций, по возрастанию версии.
     // v2..v6 в истории не выделялись отдельными шагами - их изменения
     // включены в базовый скрипт V001 (все шаги идемпотентны).
-    MIGRATIONS: array [0..8] of TMigrationStep = (
+    MIGRATIONS: array [0..9] of TMigrationStep = (
         (Version: 1;  ResourceName: 'SCHEMA_MIGRATION_001'),
         (Version: 7;  ResourceName: 'SCHEMA_MIGRATION_007'),
         (Version: 8;  ResourceName: 'SCHEMA_MIGRATION_008'),
@@ -234,7 +234,8 @@ const
         (Version: 11; ResourceName: 'SCHEMA_MIGRATION_011'),
         (Version: 12; ResourceName: 'SCHEMA_MIGRATION_012'),
         (Version: 13; ResourceName: 'SCHEMA_MIGRATION_013'),
-        (Version: 14; ResourceName: 'SCHEMA_MIGRATION_014')
+        (Version: 14; ResourceName: 'SCHEMA_MIGRATION_014'),
+        (Version: 15; ResourceName: 'SCHEMA_MIGRATION_015')
     );
 
 function LoadSQLResource(const ResourceName: string): string;
@@ -1653,6 +1654,55 @@ begin
         end);
 end;
 
+function ExecuteHostsCommand(const Params: TCmdLineParams): Integer;
+begin
+    Result := ExecuteDataCommand(Params,
+        function(AConnection: TFDConnection; AUserID: Integer): Integer
+        var
+            Query: TFDQuery;
+            Items: TJSONArray;
+            Item: TJSONObject;
+        begin
+            if Integer(AConnection.ExecSQLScalar('PRAGMA user_version')) < 15 then
+            begin
+                ConsoleWrite(TUIStateLoader.GetMessage('CmdLine.HostsNeedMigration'));
+                Exit(MIGRATE_EXIT_FAILED);
+            end;
+            Query := TFDQuery.Create(nil);
+            try
+                Query.Connection := AConnection;
+                Query.SQL.Text := 'SELECT id, user_id, name, hostname, port, env FROM hosts';
+                if AUserID > 0 then
+                    Query.SQL.Add('WHERE user_id = :user_id');
+                Query.SQL.Add('ORDER BY name COLLATE NOCASE, id');
+                if AUserID > 0 then
+                    Query.ParamByName('user_id').AsInteger := AUserID;
+                Query.Open;
+                Items := TJSONArray.Create;
+                try
+                    while not Query.Eof do
+                    begin
+                        Item := TJSONObject.Create;
+                        Items.AddElement(Item);
+                        Item.AddPair('id', TJSONNumber.Create(Query.FieldByName('id').AsLargeInt));
+                        Item.AddPair('userId', TJSONNumber.Create(Query.FieldByName('user_id').AsInteger));
+                        Item.AddPair('name', TJSONString.Create(Query.FieldByName('name').AsString));
+                        Item.AddPair('hostname', TJSONString.Create(Query.FieldByName('hostname').AsString));
+                        Item.AddPair('port', TJSONNumber.Create(Query.FieldByName('port').AsInteger));
+                        Item.AddPair('env', TJSONString.Create(Query.FieldByName('env').AsString));
+                        Query.Next;
+                    end;
+                    ConsoleWrite(Items.ToJSON);
+                finally
+                    Items.Free;
+                end;
+            finally
+                Query.Free;
+            end;
+            Result := MIGRATE_EXIT_OK;
+        end);
+end;
+
 function ExecuteSearchCommand(const Params: TCmdLineParams): Integer;
 var
     QueryText: string;
@@ -1893,6 +1943,8 @@ begin
         Exit(ExecuteRunCommand(Params));
     if Params.List then
         Exit(ExecuteListCommand(Params));
+    if Params.Hosts then
+        Exit(ExecuteHostsCommand(Params));
     if Params.SearchQuery <> '' then
         Exit(ExecuteSearchCommand(Params));
     if Params.ExportPath <> '' then

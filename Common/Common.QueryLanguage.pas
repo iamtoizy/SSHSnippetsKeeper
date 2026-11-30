@@ -29,6 +29,7 @@ type
     TStructuredQuery = record
         TagValues: TArray<string>;
         CategoryValues: TArray<string>;
+        HostValues: TArray<string>;
         TitleValues: TArray<string>;
         TitlePhrases: TArray<string>;
         CommentValues: TArray<string>;
@@ -60,9 +61,9 @@ uses
     ;
 
 const
-    KnownPrefixes: array [0..8] of string =
+    KnownPrefixes: array [0..9] of string =
         ('tag', 'cat', 'title', 'comment', 'lang', 'content', 'created', 'updated',
-         'last_run');
+         'last_run', 'host');
 
     // exec_count<>число: префикс без двоеточия, разбирается до KnownPrefixes
     ExecCountPrefix = 'exec_count';
@@ -75,6 +76,7 @@ begin
         or ExcludeFavorites
         or (Length(TagValues) > 0)
         or (Length(CategoryValues) > 0)
+        or (Length(HostValues) > 0)
         or (Length(TitleValues) > 0)
         or (Length(TitlePhrases) > 0)
         or (Length(CommentValues) > 0)
@@ -252,7 +254,7 @@ class function TQueryLanguageParser.Parse(const Query: string): TStructuredQuery
 var
     Tokens: TArray<string>;
     Token, Prefix, Value, OpText: string;
-    Tags, Categories, Titles, TitlePhrases: TList<string>;
+    Tags, Categories, Hosts, Titles, TitlePhrases: TList<string>;
     Comments, CommentPhrases, Contents, ContentPhrases: TList<string>;
     Languages, Excluded, ExcludedPhrases, Bare, BarePhrases: TList<string>;
     DateFilters: TList<TQueryDateFilter>;
@@ -266,6 +268,7 @@ begin
     Result := Default(TStructuredQuery);
     Tags := TList<string>.Create;
     Categories := TList<string>.Create;
+    Hosts := TList<string>.Create;
     Titles := TList<string>.Create;
     TitlePhrases := TList<string>.Create;
     Comments := TList<string>.Create;
@@ -424,6 +427,7 @@ begin
                                     Continue;
                                 DateFilters.Add(DF);
                             end;
+                        9: Hosts.Add(Value);
                     end;
                     Continue;
                 end;
@@ -441,6 +445,7 @@ begin
 
         Result.TagValues := Tags.ToArray;
         Result.CategoryValues := Categories.ToArray;
+        Result.HostValues := Hosts.ToArray;
         Result.TitleValues := Titles.ToArray;
         Result.TitlePhrases := TitlePhrases.ToArray;
         Result.CommentValues := Comments.ToArray;
@@ -457,6 +462,7 @@ begin
     finally
         Tags.Free;
         Categories.Free;
+        Hosts.Free;
         Titles.Free;
         TitlePhrases.Free;
         Comments.Free;

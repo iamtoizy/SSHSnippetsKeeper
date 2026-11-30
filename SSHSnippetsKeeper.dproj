@@ -171,6 +171,8 @@
         </DCCReference>
         <DCCReference Include="Core\Entities\Core.Entities.Snippet.pas"/>
         <DCCReference Include="Data\Repositories\SnippetRepository.pas"/>
+        <DCCReference Include="Data\Repositories\HostRepository.pas"/>
+        <DCCReference Include="UI\Forms\SnippetTargetsUI.pas"/>
         <DCCReference Include="Data\Repositories\SnippetHistoryRepository.pas"/>
         <DCCReference Include="Core\Entities\Core.Entities.Tag.pas"/>
         <DCCReference Include="Core\Entities\Core.Entities.Category.pas"/>

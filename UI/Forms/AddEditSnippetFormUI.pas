@@ -67,6 +67,7 @@ type
         bCancel: TButton;
         bHistory: TButton;
         bDiff: TButton;
+        bTargets: TButton;
         lvAllTags: TListView;
         SynUNIXShellScriptSyn: TSynUNIXShellScriptSyn;
         SynEditRegexSearch: TSynEditRegexSearch;
@@ -116,6 +117,7 @@ type
         procedure bAISettingsClick(Sender: TObject);
         procedure bHistoryClick(Sender: TObject);
         procedure bDiffClick(Sender: TObject);
+        procedure bTargetsClick(Sender: TObject);
         procedure FormDestroy(Sender: TObject);
         procedure FormCreate(Sender: TObject);
         procedure FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -312,6 +314,7 @@ uses
     MacroInputTypes,
     SecurityScanner,
     SnippetDiffFormUI,
+    SnippetTargetsUI,
     SynEditKeyCmds,
     SynHighlighterFactory,
     SynThemeAdapter,
@@ -385,6 +388,14 @@ begin
     TAISettingsForm.ExecuteGlobal(Application, AppContext);
     PopulateHubs;
 {$ENDIF}
+end;
+
+procedure TAddEditSnippetForm.bTargetsClick(Sender: TObject);
+begin
+    if FSnippet.ID > 0 then
+        TSnippetTargetsDialog.Execute(Self, AppContext, FSnippet.UserID, FSnippet.ID)
+    else
+        MessagesHandler.ShowInfo(TUIStateLoader.GetMessage('Terminal.TargetSaveSnippetFirst'));
 end;
 
 procedure TAddEditSnippetForm.bHistoryClick(Sender: TObject);

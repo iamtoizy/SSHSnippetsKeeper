@@ -52,6 +52,10 @@ type
         [Test]
         procedure Advanced_CatFilter_MultipleValuesAreOr;
         [Test]
+        procedure Advanced_HostFilter_MatchesLinkedHostsOnly;
+        [Test]
+        procedure TargetPolicy_DenyWinsAndAmbiguousHostBlocks;
+        [Test]
         procedure AdvancedFTS_BareWord_FindsByTag;
         [Test]
         procedure LanguageLocked_RoundTrip;
@@ -106,7 +110,9 @@ uses
     Common.QueryLanguage,
     Core.Entities.Snippet,
     TagRepository,
-    UserRepository
+    UserRepository,
+    HostRepository,
+    WindowMonitor
     ;
 
 var
@@ -340,6 +346,57 @@ begin
     Found := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('plain'), False, 1);
     Assert.AreEqual(1, Integer(Length(Found)));
     Assert.AreEqual('plain uncategorized', Found[0].Title);
+end;
+
+procedure TSearchTagsTests.TargetPolicy_DenyWinsAndAmbiguousHostBlocks;
+var
+    SnippetID: Integer;
+    Window: TWindowMonitorInfo;
+    Reason: string;
+begin
+    SnippetID := AddSnippet('policy', 'echo safe');
+    Window := Default(TWindowMonitorInfo);
+    Window.WindowTitle := 'test';
+    FConn.ExecSQL('INSERT INTO snippet_window_rules(snippet_id,effect,title_pattern) VALUES(?,''allow'',''test''),(?,''deny'',''prod'')', [SnippetID, SnippetID]);
+    Assert.IsTrue(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    Window.WindowTitle := 'test prod';
+    Assert.IsFalse(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    Assert.AreEqual('Terminal.TargetDenied', Reason);
+    Window.WindowTitle := 'stage';
+    Assert.IsFalse(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    Assert.AreEqual('Terminal.TargetNoAllow', Reason);
+    FConn.ExecSQL('INSERT INTO hosts(id,user_id,name,hostname) VALUES(701,1,''first'',''test.invalid''),(702,1,''second'',''test.invalid'')');
+    FConn.ExecSQL('INSERT INTO snippet_hosts(snippet_id,host_id) VALUES(?,701)', [SnippetID]);
+    Window.WindowTitle := 'ssh test.invalid';
+    Assert.IsFalse(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    Assert.AreEqual('Terminal.TargetAmbiguous', Reason);
+    FConn.ExecSQL('DELETE FROM hosts WHERE id = 702');
+    Assert.IsTrue(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    FConn.ExecSQL('UPDATE snippet_window_rules SET title_pattern = ''['' WHERE effect = ''deny'' AND snippet_id = ?', [SnippetID]);
+    Assert.IsFalse(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    Assert.AreEqual('Terminal.TargetRuleError', Reason);
+end;
+
+procedure TSearchTagsTests.Advanced_HostFilter_MatchesLinkedHostsOnly;
+var
+    LinkedID, OtherID: Integer;
+    Results: TArray<TSnippetDTO>;
+begin
+    LinkedID := AddSnippet('inventory linked', 'echo linked');
+    OtherID := AddSnippet('inventory unlinked', 'echo unlinked');
+    FConn.ExecSQL('INSERT INTO hosts(id, user_id, name, hostname) VALUES(701, 1, ''QA server'', ''qa-01.invalid'')');
+    FConn.ExecSQL('INSERT INTO snippet_hosts(snippet_id, host_id) VALUES(?, 701)', [LinkedID]);
+    Results := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('HOST:"qa server" host:missing'), True, 1);
+    Assert.AreEqual(1, Integer(Length(Results)));
+    Assert.AreEqual(LinkedID, Results[0].ID);
+    Results := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('host:QA-01.invalid'), False, 1);
+    Assert.AreEqual(1, Integer(Length(Results)));
+    Assert.AreEqual(LinkedID, Results[0].ID);
+    Results := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('host:%'), False, 1);
+    Assert.AreEqual(0, Integer(Length(Results)));
+    Results := FRepo.SearchAdvanced(TQueryLanguageParser.Parse('title:unlinked'), False, 1);
+    Assert.AreEqual(1, Integer(Length(Results)));
+    Assert.AreEqual(OtherID, Results[0].ID);
 end;
 
 procedure TSearchTagsTests.Advanced_CatFilter_MultipleValuesAreOr;

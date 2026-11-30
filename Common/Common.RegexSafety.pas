@@ -14,6 +14,8 @@ type
         class function TryCompile(const APattern: string;
             out AError: string): Boolean; static;
         class function PatternIsValid(const APattern: string): Boolean; static;
+        class function TryMatch(const AInput, APattern: string;
+            AOptions: TRegExOptions; out Matched: Boolean): Boolean; static;
         class function IsMatch(const AInput, APattern: string;
             AOptions: TRegExOptions = []): Boolean; static;
     end;
@@ -69,6 +71,14 @@ end;
 class function TRegexSafety.IsMatch(const AInput, APattern: string;
     AOptions: TRegExOptions): Boolean;
 var
+    Matched: Boolean;
+begin
+    Result := TryMatch(AInput, APattern, AOptions, Matched) and Matched;
+end;
+
+class function TRegexSafety.TryMatch(const AInput, APattern: string;
+    AOptions: TRegExOptions; out Matched: Boolean): Boolean;
+var
     Code: PPCRE;
     Extra: TPCREExtra;
     Err: MarshaledAString;
@@ -76,8 +86,9 @@ var
     OVec: array[0..5] of Integer;
     Rc: Integer;
 begin
+    Matched := False;
     if APattern = '' then
-        Exit(False);
+        Exit(True);
 
     Code := pcre_compile(PCRE_STR(APattern), OptionsToPCRE(AOptions),
         @Err, @ErrOffset, nil);
@@ -94,7 +105,8 @@ begin
         pcre_dispose(Code, nil, nil);
     end;
 
-    Result := Rc >= 0;
+    Matched := Rc >= 0;
+    Result := Matched or (Rc = -1);
 end;
 
 end.
