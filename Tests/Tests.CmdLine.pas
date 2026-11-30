@@ -61,6 +61,14 @@ type
         procedure DataCommandSwitches;
         [Test]
         procedure DataCommandsAreConsoleCommands;
+        [Test]
+        procedure RunWithEqualsAndDryRun;
+        [Test]
+        procedure RunWithSeparateValueAndAliases;
+        [Test]
+        procedure InvalidRunIDIsConsoleCommand;
+        [Test]
+        procedure DryRunAloneStaysInGui;
     end;
 
 implementation
@@ -312,6 +320,54 @@ begin
     Assert.IsTrue(Parse(['-search=nginx']).HasConsoleCommand);
     Assert.IsTrue(Parse(['-list']).HasConsoleCommand);
     Assert.IsTrue(Parse(['-export=C:\out.json']).HasConsoleCommand);
+end;
+
+procedure TCmdLineTests.RunWithEqualsAndDryRun;
+var
+    P: TCmdLineParams;
+begin
+    P := Parse(['-run=42', '-dry-run', '-db=C:\b.sqlite']);
+    Assert.AreEqual(42, P.RunSnippetID);
+    Assert.IsTrue(P.DryRun);
+    Assert.IsTrue(P.HasConsoleCommand);
+    Assert.AreEqual('C:\b.sqlite', P.DbPath);
+end;
+
+procedure TCmdLineTests.RunWithSeparateValueAndAliases;
+var
+    P: TCmdLineParams;
+begin
+    P := Parse(['/RUN', '7', '/DRY-RUN']);
+    Assert.AreEqual(7, P.RunSnippetID);
+    Assert.IsTrue(P.DryRun);
+    Assert.IsTrue(P.HasConsoleCommand);
+
+    P := Parse(['--run=9', '--dryrun']);
+    Assert.AreEqual(9, P.RunSnippetID);
+    Assert.IsTrue(P.DryRun);
+end;
+
+procedure TCmdLineTests.InvalidRunIDIsConsoleCommand;
+var
+    P: TCmdLineParams;
+begin
+    P := Parse(['-run=abc', '-dry-run']);
+    Assert.AreEqual(-1, P.RunSnippetID);
+    Assert.IsTrue(P.HasConsoleCommand);
+
+    P := Parse(['-run', '-dry-run']);
+    Assert.AreEqual(-1, P.RunSnippetID);
+    Assert.IsTrue(P.HasConsoleCommand);
+end;
+
+procedure TCmdLineTests.DryRunAloneStaysInGui;
+var
+    P: TCmdLineParams;
+begin
+    P := Parse(['-dry-run']);
+    Assert.IsTrue(P.DryRun);
+    Assert.AreEqual(0, P.RunSnippetID);
+    Assert.IsFalse(P.HasConsoleCommand);
 end;
 
 end.

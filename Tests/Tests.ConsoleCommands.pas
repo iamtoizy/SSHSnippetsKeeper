@@ -7,6 +7,7 @@ uses
     Common.CmdLine,
     Core.Entities.Snippet,
     Data.Database.Migrations,
+    MacroInputTypes,
     System.JSON,
     System.SysUtils
     ;
@@ -37,6 +38,12 @@ type
         procedure SnippetsJson_SearchWithContent;
         [Test]
         procedure SnippetsJson_EmptyArray;
+        [Test]
+        procedure RunDryRunJson_HasContractFields;
+        [Test]
+        procedure RunDryRunJson_RedactsPasswordInputs;
+        [Test]
+        procedure RunDryRunJson_CollectsWarnings;
     end;
 
 implementation
@@ -49,6 +56,19 @@ begin
     Result.Status := AStatus;
     Result.Detail := 'detail';
     Result.Fix := 'fix';
+end;
+
+function MakeTranscriptLine(AKind: TTranscriptKind; const AMacro, AName,
+    ADetail: string; AInputType: TMacroInputType;
+    const AWarning: string): TTranscriptLine;
+begin
+    Result := Default(TTranscriptLine);
+    Result.Kind := AKind;
+    Result.Macro := AMacro;
+    Result.Name := AName;
+    Result.Detail := ADetail;
+    Result.InputType := AInputType;
+    Result.Warning := AWarning;
 end;
 
 procedure TConsoleCommandsTests.DoctorExitCode_AllOk;
@@ -184,6 +204,108 @@ var
 begin
     Snippets := nil;
     Assert.AreEqual('[]', SnippetsToJson(Snippets, False));
+end;
+
+procedure TConsoleCommandsTests.RunDryRunJson_HasContractFields;
+var
+    Json: string;
+    Data: TJSONValue;
+    Root, SnippetObj, StepObj, PolicyObj: TJSONObject;
+    TranscriptArr, RulesArr, WarningsArr, ErrorsArr: TJSONArray;
+begin
+    Json := RunDryRunToJson(MakeSnippet(42, 'preview'),
+        [MakeTranscriptLine(tlText, 'kubectl get pods', '', 'kubectl get pods',
+            mitString, '')], []);
+    Data := TJSONObject.ParseJSONValue(Json);
+    try
+        Assert.IsNotNull(Data);
+        Root := Data as TJSONObject;
+        Assert.AreEqual('ssk-run-dry-run', Root.GetValue<string>('format'));
+        Assert.AreEqual(1, Root.GetValue<Integer>('version'));
+        Assert.AreEqual('SSHSnippetsKeeper', Root.GetValue<string>('generator'));
+        Assert.IsTrue(Root.GetValue<Boolean>('dryRun'));
+
+        SnippetObj := Root.GetValue('snippet') as TJSONObject;
+        Assert.AreEqual(42, SnippetObj.GetValue<Integer>('id'));
+        Assert.AreEqual('preview', SnippetObj.GetValue<string>('title'));
+        Assert.AreEqual(3, SnippetObj.GetValue<Integer>('categoryId'));
+        Assert.AreEqual('bash', SnippetObj.GetValue<string>('language'));
+        Assert.IsNull(SnippetObj.GetValue('content'));
+
+        TranscriptArr := Root.GetValue('transcript') as TJSONArray;
+        Assert.AreEqual(1, TranscriptArr.Count);
+        StepObj := TranscriptArr.Items[0] as TJSONObject;
+        Assert.AreEqual('text', StepObj.GetValue<string>('kind'));
+        Assert.AreEqual('kubectl get pods', StepObj.GetValue<string>('macro'));
+        Assert.AreEqual('', StepObj.GetValue<string>('name'));
+        Assert.AreEqual('kubectl get pods', StepObj.GetValue<string>('detail'));
+        Assert.AreEqual('string', StepObj.GetValue<string>('inputType'));
+        Assert.AreEqual('', StepObj.GetValue<string>('warning'));
+
+        PolicyObj := Root.GetValue('targetPolicy') as TJSONObject;
+        Assert.AreEqual('unknown', PolicyObj.GetValue<string>('decision'));
+        Assert.AreEqual('', PolicyObj.GetValue<string>('reason'));
+        RulesArr := PolicyObj.GetValue('matchedRules') as TJSONArray;
+        Assert.AreEqual(0, RulesArr.Count);
+
+        WarningsArr := Root.GetValue('warnings') as TJSONArray;
+        ErrorsArr := Root.GetValue('errors') as TJSONArray;
+        Assert.AreEqual(0, WarningsArr.Count);
+        Assert.AreEqual(0, ErrorsArr.Count);
+    finally
+        Data.Free;
+    end;
+end;
+
+procedure TConsoleCommandsTests.RunDryRunJson_RedactsPasswordInputs;
+var
+    Json: string;
+    Data: TJSONValue;
+    StepObj: TJSONObject;
+    TranscriptArr: TJSONArray;
+begin
+    Json := RunDryRunToJson(MakeSnippet(7, 'password demo'),
+        [MakeTranscriptLine(tlInput, '{INPUT[PASSWORD:hunter2]:Пароль}',
+            'Пароль', 'hunter2', mitPassword, '')], []);
+    Assert.IsFalse(Json.Contains('hunter2'));
+
+    Data := TJSONObject.ParseJSONValue(Json);
+    try
+        TranscriptArr := (Data as TJSONObject).GetValue('transcript') as TJSONArray;
+        StepObj := TranscriptArr.Items[0] as TJSONObject;
+        Assert.AreEqual('input', StepObj.GetValue<string>('kind'));
+        Assert.AreEqual('password', StepObj.GetValue<string>('inputType'));
+        Assert.AreEqual('[redacted]', StepObj.GetValue<string>('macro'));
+        Assert.AreEqual('[redacted]', StepObj.GetValue<string>('detail'));
+        Assert.AreEqual('Пароль', StepObj.GetValue<string>('name'));
+    finally
+        Data.Free;
+    end;
+end;
+
+procedure TConsoleCommandsTests.RunDryRunJson_CollectsWarnings;
+var
+    Json: string;
+    Data: TJSONValue;
+    WarningsArr: TJSONArray;
+    First, Second: TJSONObject;
+begin
+    Json := RunDryRunToJson(MakeSnippet(8, 'warnings'),
+        [MakeTranscriptLine(tlWarning, '{BAR}', '', '', mitString,
+            DRY_RUN_WARN_UNKNOWN)], ['{FOO}']);
+    Data := TJSONObject.ParseJSONValue(Json);
+    try
+        WarningsArr := (Data as TJSONObject).GetValue('warnings') as TJSONArray;
+        Assert.AreEqual(2, WarningsArr.Count);
+        First := WarningsArr.Items[0] as TJSONObject;
+        Second := WarningsArr.Items[1] as TJSONObject;
+        Assert.AreEqual(DRY_RUN_WARN_UNKNOWN, First.GetValue<string>('code'));
+        Assert.AreEqual('{BAR}', First.GetValue<string>('macro'));
+        Assert.AreEqual(DRY_RUN_WARN_UNKNOWN, Second.GetValue<string>('code'));
+        Assert.AreEqual('{FOO}', Second.GetValue<string>('macro'));
+    finally
+        Data.Free;
+    end;
 end;
 
 end.

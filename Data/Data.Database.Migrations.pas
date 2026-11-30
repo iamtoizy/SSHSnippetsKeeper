@@ -6,6 +6,8 @@ uses
     Common.CmdLine,
     Core.Entities.Snippet,
     FireDAC.Comp.Client,
+    MacroEngine,
+    MacroInputTypes,
     System.SysUtils
     ;
 
@@ -147,11 +149,19 @@ function ExecuteDoctorCommand(const Params: TCmdLineParams): Integer;
 function ExecuteListCommand(const Params: TCmdLineParams): Integer;
 function ExecuteSearchCommand(const Params: TCmdLineParams): Integer;
 function ExecuteExportCommand(const Params: TCmdLineParams): Integer;
+// -run=<id> -dry-run: только предпросмотр, без печати и без записи статистики
+function ExecuteRunCommand(const Params: TCmdLineParams): Integer;
 
 // Чистая сборка JSON-массива сниппетов: вынесена из команд, чтобы тестировать
 // форму вывода без перехвата консоли
 function SnippetsToJson(const Snippets: TArray<TSnippetDTO>;
     AIncludeContent: Boolean): string;
+
+// Чистая сборка JSON-транскрипта: тестируется без перехвата консоли и БД.
+// Пароли в полях macro/detail заменяются на [redacted].
+function RunDryRunToJson(const Snippet: TSnippetDTO;
+    const Transcript: TArray<TTranscriptLine>;
+    const UnknownCommands: TArray<string>): string;
 
 // Консольный режим ключа /migrate: накатывает схему и завершает процесс
 // с кодом возврата (без GUI и мьютекса единственного экземпляра).
@@ -1464,6 +1474,140 @@ begin
     end;
 end;
 
+function TranscriptKindName(AKind: TTranscriptKind): string;
+begin
+    case AKind of
+        tlText: Result := 'text';
+        tlEnter: Result := 'enter';
+        tlSleep: Result := 'sleep';
+        tlInput: Result := 'input';
+        tlConfirm: Result := 'confirm';
+        tlSendKey: Result := 'sendKey';
+        tlValue: Result := 'value';
+        tlClearLine: Result := 'clearLine';
+        tlKeyDelay: Result := 'keyDelay';
+        tlWarning: Result := 'warning';
+        tlLocal: Result := 'local';
+    else
+        Result := 'unknown';
+    end;
+end;
+
+function MacroInputTypeName(AInputType: TMacroInputType): string;
+begin
+    case AInputType of
+        mitString: Result := 'string';
+        mitNumber: Result := 'number';
+        mitHex: Result := 'hex';
+        mitFloat: Result := 'float';
+        mitPassword: Result := 'password';
+        mitDate: Result := 'date';
+        mitTime: Result := 'time';
+        mitDateTime: Result := 'datetime';
+        mitConfirm: Result := 'confirm';
+        mitSelect: Result := 'select';
+    else
+        Result := '';
+    end;
+end;
+
+function RunDryRunToJson(const Snippet: TSnippetDTO;
+    const Transcript: TArray<TTranscriptLine>;
+    const UnknownCommands: TArray<string>): string;
+var
+    Root, SnippetObj, PolicyObj, StepObj, WarningObj: TJSONObject;
+    TranscriptArr, WarningsArr, ErrorsArr, RulesArr: TJSONArray;
+    WarningKeys: TList<string>;
+    Line: TTranscriptLine;
+    Unknown: string;
+    MacroText, DetailText: string;
+    IsPassword: Boolean;
+
+    procedure AddWarning(const ACode, AMacro: string);
+    var
+        Key: string;
+    begin
+        Key := ACode + #0 + AMacro;
+        if WarningKeys.IndexOf(Key) >= 0 then
+            Exit;
+        WarningKeys.Add(Key);
+        WarningObj := TJSONObject.Create;
+        WarningsArr.AddElement(WarningObj);
+        WarningObj.AddPair('code', ACode);
+        WarningObj.AddPair('macro', AMacro);
+    end;
+
+begin
+    Root := TJSONObject.Create;
+    WarningKeys := TList<string>.Create;
+    try
+        Root.AddPair('format', 'ssk-run-dry-run');
+        Root.AddPair('version', TJSONNumber.Create(1));
+        Root.AddPair('generator', 'SSHSnippetsKeeper');
+
+        SnippetObj := TJSONObject.Create;
+        Root.AddPair('snippet', SnippetObj);
+        SnippetObj.AddPair('id', TJSONNumber.Create(Snippet.ID));
+        SnippetObj.AddPair('title', Snippet.Title);
+        SnippetObj.AddPair('categoryId', TJSONNumber.Create(Snippet.CategoryID));
+        SnippetObj.AddPair('language', Snippet.Language);
+
+        Root.AddPair('dryRun', TJSONBool.Create(True));
+
+        TranscriptArr := TJSONArray.Create;
+        Root.AddPair('transcript', TranscriptArr);
+        WarningsArr := TJSONArray.Create;
+        Root.AddPair('warnings', WarningsArr);
+
+        for Line in Transcript do
+        begin
+            IsPassword := (Line.Kind = tlInput) and (Line.InputType = mitPassword);
+            if IsPassword then
+            begin
+                // В macro может быть значение по умолчанию - его тоже прячем
+                MacroText := '[redacted]';
+                DetailText := '[redacted]';
+            end
+            else
+            begin
+                MacroText := Line.Macro;
+                DetailText := Line.Detail;
+            end;
+
+            StepObj := TJSONObject.Create;
+            TranscriptArr.AddElement(StepObj);
+            StepObj.AddPair('kind', TranscriptKindName(Line.Kind));
+            StepObj.AddPair('macro', MacroText);
+            StepObj.AddPair('name', Line.Name);
+            StepObj.AddPair('detail', DetailText);
+            StepObj.AddPair('inputType', MacroInputTypeName(Line.InputType));
+            StepObj.AddPair('warning', Line.Warning);
+
+            if Line.Warning <> '' then
+                AddWarning(Line.Warning, Line.Macro);
+        end;
+
+        for Unknown in UnknownCommands do
+            AddWarning(DRY_RUN_WARN_UNKNOWN, Unknown);
+
+        // Место под проверку целевых окон зарезервировано в контракте с первого дня
+        PolicyObj := TJSONObject.Create;
+        Root.AddPair('targetPolicy', PolicyObj);
+        PolicyObj.AddPair('decision', 'unknown');
+        PolicyObj.AddPair('reason', '');
+        RulesArr := TJSONArray.Create;
+        PolicyObj.AddPair('matchedRules', RulesArr);
+
+        ErrorsArr := TJSONArray.Create;
+        Root.AddPair('errors', ErrorsArr);
+
+        Result := Root.ToJSON;
+    finally
+        WarningKeys.Free;
+        Root.Free;
+    end;
+end;
+
 function ExecuteDataCommand(const Params: TCmdLineParams;
     AAction: TFunc<TFDConnection, Integer, Integer>): Integer;
 var
@@ -1619,6 +1763,99 @@ begin
         end);
 end;
 
+function ExecuteRunCommand(const Params: TCmdLineParams): Integer;
+begin
+    if Params.RunSnippetID <= 0 then
+    begin
+        ConsoleWrite(TUIStateLoader.GetMessage('CmdLine.RunInvalidID'));
+        Exit(MIGRATE_EXIT_FAILED);
+    end;
+
+    if not Params.DryRun then
+    begin
+        ConsoleWrite(TUIStateLoader.GetMessage('CmdLine.RunDryRunRequired'));
+        Exit(MIGRATE_EXIT_FAILED);
+    end;
+
+    Result := ExecuteDataCommand(Params,
+        function(AConnection: TFDConnection; AUserID: Integer): Integer
+        var
+            Repo: TSnippetRepository;
+            Snippet: TSnippetDTO;
+            Engine: TMacroEngine;
+            Context: TMacroContext;
+            Transcript: TArray<TTranscriptLine>;
+            Unknown: TArray<string>;
+        begin
+            Repo := TSnippetRepository.Create(AConnection);
+            try
+                Snippet := Repo.GetById(Params.RunSnippetID);
+            finally
+                Repo.Free;
+            end;
+
+            if Snippet.ID <> Params.RunSnippetID then
+            begin
+                ConsoleWrite(TUIStateLoader.GetMessage('CmdLine.RunSnippetNotFound',
+                    [IntToStr(Params.RunSnippetID)]));
+                Exit(MIGRATE_EXIT_FAILED);
+            end;
+
+            if (AUserID > 0) and (Snippet.UserID <> AUserID) then
+            begin
+                ConsoleWrite(TUIStateLoader.GetMessage('CmdLine.RunSnippetForbidden',
+                    [IntToStr(Params.RunSnippetID)]));
+                Exit(MIGRATE_EXIT_FAILED);
+            end;
+
+            Context := TMacroContext.Create;
+            try
+                // Минимальный контекст: никакого Executor и OnRecordRun.
+                // DryRunTranscript только вычисляет шаги, ничего не печатает
+                // и не меняет статистику запусков.
+                Context.DryRun := True;
+                Context.SnippetID := Snippet.ID;
+                Context.UserID := AUserID;
+                Context.LocalOptions := MakeDefaultLocalOptions;
+                Context.OnInput :=
+                    function(const APrompt: string): string
+                    begin
+                        Result := '';
+                    end;
+                Context.OnConfirm :=
+                    function(const APrompt: string): Boolean
+                    begin
+                        Result := True;
+                    end;
+                Context.OnBatchInput :=
+                    function(const AParams: TArray<TMacroParamDescriptor>;
+                        out Values: TArray<string>): Boolean
+                    var
+                        J: Integer;
+                    begin
+                        SetLength(Values, Length(AParams));
+                        for J := 0 to High(AParams) do
+                            Values[J] := AParams[J].DefaultValue;
+                        Result := True;
+                    end;
+
+                Engine := TMacroEngine.Create;
+                try
+                    Transcript := Engine.DryRunTranscript(Snippet.Content, Context);
+                    Unknown := Engine.ValidateCommands(Snippet.Content);
+                finally
+                    Engine.Free;
+                end;
+
+                ConsoleWrite(RunDryRunToJson(Snippet, Transcript, Unknown));
+            finally
+                Context.Free;
+            end;
+
+            Result := MIGRATE_EXIT_OK;
+        end);
+end;
+
 function ExecuteHelpCommand: Integer;
 begin
     ConsoleWrite(TUIStateLoader.GetMessage('CmdLine.HelpTitle'));
@@ -1652,6 +1889,8 @@ begin
         Exit(ExecuteVersionCommand);
     if Params.Doctor then
         Exit(ExecuteDoctorCommand(Params));
+    if Params.RunSnippetID <> 0 then
+        Exit(ExecuteRunCommand(Params));
     if Params.List then
         Exit(ExecuteListCommand(Params));
     if Params.SearchQuery <> '' then

@@ -29,6 +29,10 @@ type
         ExportPath: string;
         UseFTS: Boolean;
         Limit: Integer; // 0 = без явного ограничения
+        // Безопасный предпросмотр макроса: -run=<id> -dry-run.
+        // 0 = ключа нет, -1 = некорректное значение
+        RunSnippetID: Integer;
+        DryRun: Boolean;
 
         class function Parse: TCmdLineParams; static;
         class function ParseFrom(const Args: TArray<string>): TCmdLineParams; static;
@@ -104,7 +108,7 @@ begin
                 // если он не является ключом (для backup значение опционально)
                 if (Name = 'db') or (Name = 'user') or (Name = 'newdb') or
                     (Name = 'backup') or (Name = 'search') or (Name = 'export') or
-                    (Name = 'limit') then
+                    (Name = 'limit') or (Name = 'run') then
                     if (I + 1 < Length(Args)) and (not IsSwitchToken(Args[I + 1].Trim)) then
                     begin
                         Inc(I);
@@ -150,7 +154,15 @@ begin
             else if Name = 'fts' then
                 Result.UseFTS := True
             else if Name = 'limit' then
-                Result.Limit := StrToIntDef(Value, 0);
+                Result.Limit := StrToIntDef(Value, 0)
+            else if Name = 'run' then
+            begin
+                Result.RunSnippetID := StrToIntDef(Value, -1);
+                if Result.RunSnippetID <= 0 then
+                    Result.RunSnippetID := -1;
+            end
+            else if (Name = 'dry-run') or (Name = 'dryrun') then
+                Result.DryRun := True;
         end;
 
         Inc(I);
@@ -160,7 +172,8 @@ end;
 function TCmdLineParams.HasConsoleCommand: Boolean;
 begin
     Result := Migrate or Backup or CheckDB or Version or Help or Doctor or
-        List or (NewDB <> '') or (SearchQuery <> '') or (ExportPath <> '');
+        List or (NewDB <> '') or (SearchQuery <> '') or (ExportPath <> '') or
+        (RunSnippetID <> 0);
 end;
 
 end.

@@ -261,8 +261,11 @@ SSHSnippetsKeeper/
 | `-list -db=<файл>` | Список сниппетов в формате JSON (`id`, `title`, `language`, `categoryId`, `tags`) |
 | `-search=<запрос> -db=<файл>` | Поиск по языку запросов (см. ниже), вывод JSON с содержимым; `-fts` включает FTS5, `-limit=N` ограничивает число результатов |
 | `-export=<файл> -db=<файл>` | Экспорт всех сниппетов в JSON-бандл (совместим с импортом «Гибридный пакет») |
+| `-run=<id> -dry-run -db=<файл>` | Безопасный JSON-транскрипт макроса: шаги, предупреждения и заглушка `targetPolicy`; не печатает в терминал и не запускает удалённую команду |
 
-Для `-list`, `-search` и `-export` ключ `-user=<имя|id>` ограничивает выборку рабочим пространством. Команды над библиотекой выполняются до проверки «один экземпляр», поэтому работают и при запущенном GUI, не запуская его.
+Для `-list`, `-search`, `-export` и `-run` ключ `-user=<имя|id>` ограничивает выборку рабочим пространством. Команды над библиотекой выполняются до проверки «один экземпляр», поэтому работают и при запущенном GUI, не запуская его.
+
+`-dry-run` обязателен: без него `-run` завершается ошибкой. Предпросмотр ничего не печатает, не обновляет `last_run`/`exec_count`, значения парольных `INPUT` заменяет на `[redacted]`. Поле `targetPolicy` сейчас всегда `unknown`: проверка целевых окон появится вместе с инвентарём хостов, но формат JSON уже зафиксирован.
 
 Примеры:
 
@@ -272,6 +275,7 @@ SSHSnippetsKeeper.exe -checkdb -db="C:\Data\snippets.sqlite"
 SSHSnippetsKeeper.exe doctor -json -db="C:\Data\snippets.sqlite"
 SSHSnippetsKeeper.exe -search="tag:docker exec_count>5" -db="C:\Data\snippets.sqlite" -limit=20
 SSHSnippetsKeeper.exe -export="D:\Backups\snippets.json" -db="C:\Data\snippets.sqlite"
+SSHSnippetsKeeper.exe -run=42 -dry-run -db="C:\Data\snippets.sqlite"
 ```
 
 Коды возврата команд обслуживания (для скриптов и автодеплоя): `0` — успех, `1` — предупреждения `doctor`, `2` — схема БД создана более новой версией приложения, `3` — ошибка выполнения, `4` — файл БД не найден или не указан, `5` — проверка целостности выявила проблемы.
@@ -469,7 +473,7 @@ sudo systemctl restart nginx
 
 ## Тесты
 
-Юнит-тесты на DUnitX (консольный раннер): 54 группы / 581 тестов — консольные ключи (`Tests.CmdLine`), миграции БД и резервные копии (`Tests.DbMigrations`), репозитории и сервисы на in-memory SQLite через FireDAC (`Tests.Chains`, `Tests.MultiSelect`, `Tests.SearchTags`), язык запросов (`Tests.QueryLanguage`), макро-движок (`Tests.MacroEngine`, `Tests.MacroInputTypes`, `Tests.MacroCounters`, `Tests.MacroBuilder`, `Tests.MacroCardController`), подсветка синтаксиса (`Tests.MacroSyn`, `Tests.CustomBashSyn`, `Tests.SynHighlighterFactory`), определение языка сниппета (`Tests.SnippetLanguages`, `Tests.SnippetLanguageDetect`, `Tests.SnippetLanguageNB`), автодополнение (`Tests.CompletionEngine`, `Tests.CompletionProviders`), утилиты (`Tests.EpochService`, `Tests.HotkeyService`, `Tests.PasswordService`, `Tests.TextDiff`), настройки (`Tests.Settings`), сериализатор настроек (`Tests.JsonSerializer`), массив-запись (`Tests.ArrayRecord`), шифрование базы (`Tests.DatabaseEncryption`).
+Юнит-тесты на DUnitX (консольный раннер): 54 группы / 767 тестов — консольные ключи (`Tests.CmdLine`), миграции БД и резервные копии (`Tests.DbMigrations`), репозитории и сервисы на in-memory SQLite через FireDAC (`Tests.Chains`, `Tests.MultiSelect`, `Tests.SearchTags`), язык запросов (`Tests.QueryLanguage`), макро-движок (`Tests.MacroEngine`, `Tests.MacroInputTypes`, `Tests.MacroCounters`, `Tests.MacroBuilder`, `Tests.MacroCardController`), подсветка синтаксиса (`Tests.MacroSyn`, `Tests.CustomBashSyn`, `Tests.SynHighlighterFactory`), определение языка сниппета (`Tests.SnippetLanguages`, `Tests.SnippetLanguageDetect`, `Tests.SnippetLanguageNB`), автодополнение (`Tests.CompletionEngine`, `Tests.CompletionProviders`), утилиты (`Tests.EpochService`, `Tests.HotkeyService`, `Tests.PasswordService`, `Tests.TextDiff`), настройки (`Tests.Settings`), сериализатор настроек (`Tests.JsonSerializer`), массив-запись (`Tests.ArrayRecord`), шифрование базы (`Tests.DatabaseEncryption`).
 
 Сборка и запуск — проверенная команда (из корня репозитория):
 
