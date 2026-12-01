@@ -102,8 +102,6 @@ type
         pbLoading: TProgressBar;
         mAIPrompt: TSynEdit;
         mComment: TSynEdit;
-        tsMacros: TTabSheet;
-        mInfo: TMemo;
         bMacroInsert: TButton;
         pmMacroCard: TPopupMenu;
         pmMacroInsert: TPopupMenu;

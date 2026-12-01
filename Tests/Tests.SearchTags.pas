@@ -56,6 +56,8 @@ type
         [Test]
         procedure TargetPolicy_DenyWinsAndAmbiguousHostBlocks;
         [Test]
+        procedure TargetPolicy_MetadataDenyDoesNotDependOnTitleText;
+        [Test]
         procedure AdvancedFTS_BareWord_FindsByTag;
         [Test]
         procedure LanguageLocked_RoundTrip;
@@ -375,6 +377,36 @@ begin
     FConn.ExecSQL('UPDATE snippet_window_rules SET title_pattern = ''['' WHERE effect = ''deny'' AND snippet_id = ?', [SnippetID]);
     Assert.IsFalse(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
     Assert.AreEqual('Terminal.TargetRuleError', Reason);
+end;
+
+procedure TSearchTagsTests.TargetPolicy_MetadataDenyDoesNotDependOnTitleText;
+var
+    SnippetID: Integer;
+    Window: TWindowMonitorInfo;
+    Reason: string;
+begin
+    SnippetID := AddSnippet('metadata policy', 'echo safe');
+    FConn.ExecSQL('INSERT INTO hosts(id,user_id,name,hostname,env) VALUES ' +
+        '(701,1,''alpha'',''alpha.invalid'',''test''),(702,1,''beta'',''beta.invalid'',''prod'')');
+    FConn.ExecSQL('INSERT INTO host_groups(id,user_id,name) VALUES(801,1,''ops'')');
+    FConn.ExecSQL('INSERT INTO host_group_links(host_id,group_id) VALUES(701,801),(702,801)');
+    FConn.ExecSQL('INSERT INTO snippet_window_rules(snippet_id,effect,notes) VALUES(?,?,?),(?,?,?)',
+        [SnippetID, 'allow', HostMetadataRulePrefix + 'group=ops',
+         SnippetID, 'deny', HostMetadataRulePrefix + 'env=prod']);
+    Window := Default(TWindowMonitorInfo);
+    Window.WindowTitle := 'ssh alpha.invalid';
+    Assert.IsTrue(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    Window.WindowTitle := 'ssh beta.invalid';
+    Assert.IsFalse(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    Assert.AreEqual('Terminal.TargetDenied', Reason);
+    Window.WindowTitle := 'ssh unknown.invalid';
+    Assert.IsFalse(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    Assert.AreEqual('Terminal.TargetUnknown', Reason);
+    FConn.ExecSQL('UPDATE snippet_window_rules SET notes = ? WHERE snippet_id = ? AND effect = ''allow''',
+        [HostMetadataRulePrefix + 'name=beta', SnippetID]);
+    Window.WindowTitle := 'ssh alpha.invalid';
+    Assert.IsFalse(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    Assert.AreEqual('Terminal.TargetNoAllow', Reason);
 end;
 
 procedure TSearchTagsTests.Advanced_HostFilter_MatchesLinkedHostsOnly;

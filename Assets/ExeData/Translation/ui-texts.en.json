@@ -400,12 +400,6 @@
     },
     "tsSnippet": {
       "Caption": "Snippet content"
-    },
-    "tsMacros": {
-      "Caption": "Macros"
-    },
-    "mInfo": {
-      "Text": "Current test macros:\n{SLEEP N} — Delay execution by N milliseconds.\n{ENTER} — Send ENTER key press.\n{SENDKEY X} — Send character X, a key name (ENTER, TAB, F1-F12) or a VK code to the target window.\n{INPUT[TYPE:DEFAULT_VALUE] NAME} — Show a text input dialog and replace macro with input. Examples:\n  {INPUT Name}\n  {INPUT[STRING:test string] Name}\n  {INPUT[NUMBER:100] Size}\n  {INPUT[FLOAT:3.14] Size}\n  {INPUT[Hex:FF] Color}\n  {INPUT[Password] Password}\n  {INPUT[DATE:2026-01-31] Date}\n  {INPUT[TIME:12:00] Time}\n  {INPUT[DATETIME:2026-01-31 12:00] Date and time}\n  {INPUT[SELECT:prod|stage|dev] Env} — Pick one value from the list (options separated by |).\n  {INPUT[Confirm] Text for user} — Pause execution and wait for user confirmation.\n{DATETIME:FORMAT} — Current date and time (FormatDateTime mask), default yyyy-MM-dd HH:mm:ss.\n{UUID} — New UUID (lowercase).\n{RANDOM:N} — Random string of N letters and digits (default 16).\n{COUNTER} — Snippet run number (1, 2, 3...). Params (semicolon-separated): start=NUM (initial value), step=NUM (increment), pad=N (zero-pad to N digits), current (reuse this run's number without incrementing), volatile (do not persist across runs). Example: {COUNTER:start=100;step=2;pad=3} yields 100, 102, 104...\n{ENV:NAME} — Value of an environment variable.\n{CLIPBOARD} — Clipboard text at run time.\n{SENDKEY CTRL+K} — Key combinations: CTRL, ALT, SHIFT + key (e.g., CTRL+C, ALT+F4, CTRL+SHIFT+T).\n{CLEAR_LINE} — Clear the current terminal line: Ctrl+C, pause, Ctrl+U.\n{KEYDELAY N} — Delay between characters (ms) for the following text.\n\n..."
     }
   },
   "AISettingsForm": {
@@ -2142,12 +2136,37 @@
       "WindowsFound": "Found %d terminal windows. Select target window:",
       "WindowNoLongerExists": "The selected window no longer exists.",
       "TargetSettings": "Target windows",
+      "TargetPreview": "Preview saved policy…",
+      "TargetPreviewSaved": "Unsaved changes are not included. This preview does not type into any window.",
+      "TargetPreviewAllowed": "Allowed by policy",
+      "TargetPreviewCounts": "Allowed: %d. Blocked: %d.",
+      "TargetPreviewWindow": "Window title",
+      "TargetPreviewProcess": "Process",
+      "TargetPreviewDecision": "Policy decision",
+      "TargetPreviewHelp": "Help",
+      "TargetPreviewHelpBody": "<h2>What the preview checks</h2><p>The table shows the title, process and policy decision for each visible window. The preview uses the saved snippet policy and the application's global rules. It does not type text or run commands.</p><h2>How to check your settings</h2><ol><li>Open Target windows in the snippet editor. Select the hosts and set title rules or host conditions.</li><li>Save your settings. Reopen Target windows and then open Policy preview. Unsaved changes are not included.</li><li>Check the decisions for both intended and unwanted windows. If the open windows change, press Esc and reopen the preview.</li></ol><h2>Examples</h2><ul><li><b>Window title:</b> the allow rule <code>^ssh alpha[.]invalid$</code> matches the exact title <code>ssh alpha.invalid</code>, not <code>ssh beta.invalid</code>.</li><li><b>Host metadata:</b> link a test and a production host with environments <code>test</code> and <code>prod</code>. The allow condition <code>env=test</code> permits a uniquely matched test host if the other restrictions pass. The deny condition <code>env=prod</code> blocks the production host even when a title allow rule matches. You can also use <code>name=</code> or <code>group=</code>.</li></ul><p>Deny wins. A linked snippet is blocked if the host is unknown or multiple hosts match. A window title helps match a host but does not authenticate the connection. The preview does not check the result of a remote command.</p>",
+      "TargetMetadata": "Host metadata conditions…",
+      "TargetMetadataAllow": "Allow (env=…, name=…, or group=…)",
+      "TargetMetadataDeny": "Deny (env=…, name=…, or group=…)",
+      "TargetMetadataError": "Enter env=value, name=value, or group=value, or leave the field empty.",
+      "TargetHostCompletionEmpty": "No matching hosts.",
+      "TargetHostCompletionError": "Could not load host: suggestions.",
       "TargetDenied": "Sending to this window is blocked.",
       "TargetUnknown": "The window could not be matched to a linked host.",
       "TargetAmbiguous": "This window matches multiple hosts. Sending was cancelled.",
       "TargetNoAllow": "The window did not match an allow rule.",
       "TargetRuleError": "Could not evaluate the target window rules.",
       "TargetAddHost": "Add host…",
+      "TargetEditHost": "Edit host…",
+      "TargetHostNotes": "Notes",
+      "TargetHostMissing": "The host was not found in the current workspace.",
+      "TargetHostGroups": "Host groups",
+      "TargetHostRules": "Host rules",
+      "TargetAddGroup": "Create group…",
+      "TargetRenameGroup": "Rename group…",
+      "TargetGroupName": "Group name",
+      "TargetGroupNameRequired": "Enter a group name.",
+      "TargetGroupMissing": "The host or group was not found in the current workspace.",
       "TargetAllowPattern": "Allow matching window titles (RegEx)",
       "TargetDenyPattern": "Deny matching window titles (RegEx)",
       "TargetBuild": "Build…",

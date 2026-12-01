@@ -293,8 +293,7 @@ var
     Panel: TMacroStopPanel;
     ShowPanel: Boolean;
     WindowHelper: IWindowHelper;
-    TargetInfo, OtherWindow: TWindowMonitorInfo;
-    AmbiguousWindow: Boolean;
+    TargetInfo: TWindowMonitorInfo;
     Reason: string;
 begin
     Result := False;
@@ -304,18 +303,8 @@ begin
         Exit;
     end;
     try
-        AmbiguousWindow := False;
-        for OtherWindow in GWinMonitor.GetVisibleWindowsInfo do
-            if (OtherWindow.HWND <> TargetHWND) and
-                SameText(OtherWindow.WindowTitle, TargetInfo.WindowTitle) and
-                SameText(OtherWindow.WindowClass, TargetInfo.WindowClass) and
-                SameText(OtherWindow.ExeName, TargetInfo.ExeName) then
-            begin
-                AmbiguousWindow := True;
-                Break;
-            end;
-        if not AllowsSnippetTarget(FAppContext.DBConnection, Snippet.ID, Snippet.UserID,
-            TargetInfo, Reason, AmbiguousWindow) then
+        if not AllowsSnippetWindow(FAppContext.DBConnection, Snippet.ID, Snippet.UserID,
+            TargetInfo, GWinMonitor.GetVisibleWindowsInfo, Reason) then
         begin
             FAppContext.MessagesHandler.ShowInfo(TUIStateLoader.GetMessage(Reason));
             Exit;

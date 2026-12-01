@@ -312,6 +312,7 @@ type
     private
         FHotItemIndex: Integer;
         FUserID: Integer;
+        FHostCompletionMenu: TPopupMenu;
         FFilterUserID: Integer;
         FIgnoreCategoryChange: Boolean;
         FCloseAfterChainStop: Boolean;
@@ -413,6 +414,8 @@ type
         function ShowChainEditor(ChainID: Integer; InitialSnippetID: Integer = 0): Integer;
         procedure SaveCurrentSearchAsSavedQuery;
         procedure SetSearchBoxText(const AText: string);
+        function CompleteHostSearch: Boolean;
+        procedure ApplyHostCompletion(Sender: TObject);
         procedure ToggleSearchMode;
         procedure ClearInjectedSearchIfAny;
         procedure RefreshCurrentSnippetList;
@@ -433,6 +436,7 @@ type
         procedure PerformSync(IsAsync: Boolean; ShowToastOnDone: Boolean = False);
         function ListViewHelpOffset(LV: TListView): Integer;
     protected
+        procedure CreateWnd; override;
         procedure WMActivate(var Msg: TWMActivate); message WM_ACTIVATE;
         procedure DoInitialize; override;
         procedure DoShownOnScreen; override;
@@ -452,6 +456,7 @@ uses
     AddEditSnippetFormUI,
     AllDatabasesFormUI,
     DbLauncherFormUI,
+    FireDAC.Comp.Client,
     UI.Services.AppStateManager,
     ArchiveBuilderFormUI,
     Common.ArrayRecord,
@@ -1507,6 +1512,17 @@ end;
 procedure TMainForm.actTerminalManagerExecute(Sender: TObject);
 begin
     TTerminalManagerForm.ExecuteModal(Self, AppContext);
+end;
+
+procedure TMainForm.CreateWnd;
+var
+    SmallIcon: HICON;
+begin
+    inherited;
+    SmallIcon := HICON(LoadImage(MainInstance, 'MAINICON', IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
+    if SmallIcon <> 0 then
+        SendMessage(Handle, WM_SETICON, ICON_SMALL, LPARAM(SmallIcon));
 end;
 
 procedure TMainForm.FormCreate(Sender: TObject);
@@ -4291,8 +4307,113 @@ begin
         Result := TUIStateLoader.GetMessage('Snippet.LanguageAutoHint', [TSynHighlighterFactory.DisplayName(ALanguage)]);
 end;
 
+procedure TMainForm.ApplyHostCompletion(Sender: TObject);
+var
+    Item: TMenuItem;
+begin
+    Item := TMenuItem(Sender);
+    ebSearch.Text := Item.Hint;
+    ebSearch.SelStart := Item.Tag;
+end;
+
+function TMainForm.CompleteHostSearch: Boolean;
+var
+    Text, Fragment, Name, Replacement, ColumnName: string;
+    Caret, First, Last, I, UserID: Integer;
+    Quoted: Boolean;
+    Query: TFDQuery;
+    Menu: TPopupMenu;
+    Item: TMenuItem;
+    Point: TPoint;
+    Names: TStringList;
+begin
+    Result := False;
+    if not AppContext.DatabaseManager.IsConnected or (ebSearch.SelLength <> 0) then
+        Exit;
+    Text := ebSearch.Text;
+    Caret := ebSearch.SelStart;
+    First := 1;
+    Quoted := False;
+    for I := 1 to Caret do
+        if Text[I] = '"' then
+            Quoted := not Quoted
+        else if not Quoted and CharInSet(Text[I], [' ', #9]) then
+            First := I + 1;
+    if not SameText(Copy(Text, First, 5), 'host:') or (Caret < First + 4) then
+        Exit;
+    Result := True;
+    Fragment := Copy(Text, First + 5, Caret - First - 4).Replace('"', '');
+    Last := Caret + 1;
+    while Last <= Length(Text) do
+    begin
+        if Text[Last] = '"' then
+            Quoted := not Quoted
+        else if not Quoted and CharInSet(Text[Last], [' ', #9]) then
+            Break;
+        Inc(Last);
+    end;
+    UserID := 0;
+    if cbUser.ItemIndex >= 0 then
+        UserID := Integer(NativeInt(cbUser.Items.Objects[cbUser.ItemIndex]));
+    Query := nil;
+    Names := TStringList.Create;
+    try
+        try
+            Query := TFDQuery.Create(nil);
+            if not Assigned(FHostCompletionMenu) then
+                FHostCompletionMenu := TPopupMenu.Create(Self);
+            Menu := FHostCompletionMenu;
+            Menu.Items.Clear;
+            Query.Connection := AppContext.DBConnection;
+            Query.SQL.Text := 'SELECT name, hostname FROM hosts WHERE (:workspace <= 0 OR user_id = :workspace) ' +
+                'AND (instr(lower(name), lower(:fragment)) > 0 OR instr(lower(hostname), lower(:fragment)) > 0 ' +
+                'OR :fragment = '''') ORDER BY name COLLATE NOCASE, id LIMIT 50';
+            Query.ParamByName('workspace').AsInteger := UserID;
+            Query.ParamByName('fragment').AsString := Fragment;
+            Query.Open;
+            while not Query.Eof do
+            begin
+                for ColumnName in ['name', 'hostname'] do
+                begin
+                    Name := Query.FieldByName(ColumnName).AsString;
+                    if (Name = '') or (Pos('"', Name) > 0) or (Names.IndexOf(Name) >= 0) or
+                        ((Fragment <> '') and (Pos(LowerCase(Fragment), LowerCase(Name)) = 0)) then
+                        Continue;
+                    Names.Add(Name);
+                    Replacement := 'host:"' + Name + '"';
+                    Item := TMenuItem.Create(Menu);
+                    Item.Caption := Name.Replace('&', '&&');
+                    Item.Hint := Copy(Text, 1, First - 1) + Replacement + Copy(Text, Last, MaxInt);
+                    Item.Tag := First - 1 + Length(Replacement);
+                    Item.OnClick := ApplyHostCompletion;
+                    Menu.Items.Add(Item);
+                end;
+                Query.Next;
+            end;
+            if Menu.Items.Count = 0 then
+                AppContext.MessagesHandler.ShowInfo(TUIStateLoader.GetMessage('Terminal.TargetHostCompletionEmpty'))
+            else
+            begin
+                Point := ebSearch.ClientToScreen(System.Types.Point(0, ebSearch.Height));
+                Menu.Popup(Point.X, Point.Y);
+            end;
+        except
+            on E: Exception do
+                AppContext.MessagesHandler.ShowError(TUIStateLoader.GetMessage('Terminal.TargetHostCompletionError'));
+        end;
+    finally
+        Names.Free;
+        Query.Free;
+    end;
+end;
+
 procedure TMainForm.FormKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
+    if (ActiveControl = ebSearch) and (Key = VK_SPACE) and (Shift = [ssCtrl]) and CompleteHostSearch then
+    begin
+        Key := 0;
+        Exit;
+    end;
     if (Key = VK_ESCAPE) and (Length(FTags.FilterTagIDs) > 0) and not lvTags.IsEditing then
     begin
         FTags.ClearFilter;

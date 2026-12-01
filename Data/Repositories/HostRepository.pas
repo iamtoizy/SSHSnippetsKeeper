@@ -6,9 +6,16 @@ uses
     FireDAC.Comp.Client,
     WindowMonitor;
 
+const
+    HostMetadataRulePrefix = 'snippet-target-metadata:';
+
+function ParseHostMetadataCondition(const Condition: string; out FieldName, Value: string): Boolean;
 function AllowsSnippetTarget(Connection: TFDConnection; SnippetID, UserID: Integer;
     const Window: TWindowMonitorInfo; out Reason: string;
     AmbiguousWindow: Boolean = False): Boolean;
+function AllowsSnippetWindow(Connection: TFDConnection; SnippetID, UserID: Integer;
+    const Window: TWindowMonitorInfo; const Windows: TArray<TWindowMonitorInfo>;
+    out Reason: string): Boolean;
 
 implementation
 
@@ -17,20 +24,33 @@ uses
     System.RegularExpressions,
     System.SysUtils;
 
+function ParseHostMetadataCondition(const Condition: string; out FieldName, Value: string): Boolean;
+var
+    Sep: Integer;
+begin
+    Sep := Pos('=', Condition);
+    FieldName := LowerCase(Trim(Copy(Condition, 1, Sep - 1)));
+    Value := Trim(Copy(Condition, Sep + 1, MaxInt));
+    Result := (Sep > 0) and (Value <> '') and
+        ((FieldName = 'env') or (FieldName = 'name') or (FieldName = 'group'));
+end;
+
 function AllowsSnippetTarget(Connection: TFDConnection; SnippetID, UserID: Integer;
     const Window: TWindowMonitorInfo; out Reason: string;
     AmbiguousWindow: Boolean): Boolean;
 var
     Q: TFDQuery;
     HostID, Candidate: Int64;
-    Linked: Boolean;
-    HasAllow, MatchedAllow: array[0..1] of Boolean;
+    Linked, HasMetadata: Boolean;
+    HasAllow, MatchedAllow: array[0..2] of Boolean;
     Matches, TitleMatches: Boolean;
     Scope: Integer;
     Pattern, Mode, Effect, Exe, WinClass, Title: string;
     Options: TRegExOptions;
     StartPos, Offset: Integer;
     Found: Boolean;
+    Metadata, FieldName, Value, HostName, HostEnv: string;
+    Groups: TArray<string>;
 
     function IsHostChar(C: Char): Boolean;
     begin
@@ -131,7 +151,13 @@ begin
         Linked := Q.Fields[0].AsInteger <> 0;
         Q.Close;
         HostID := 0;
-        if Linked then
+        Q.SQL.Text := 'SELECT EXISTS(SELECT 1 FROM snippet_window_rules WHERE snippet_id = :snippet ' +
+            'AND enabled = 1 AND notes LIKE ''snippet-target-metadata:%'')';
+        Q.ParamByName('snippet').AsInteger := SnippetID;
+        Q.Open;
+        HasMetadata := Q.Fields[0].AsInteger <> 0;
+        Q.Close;
+        if Linked or HasMetadata then
         begin
             if AmbiguousWindow then
             begin
@@ -139,7 +165,7 @@ begin
                 Exit(False);
             end;
             Title := LowerCase(Window.WindowTitle);
-            Q.SQL.Text := 'SELECT h.id, h.name, h.hostname, ' +
+            Q.SQL.Text := 'SELECT h.id, h.name, h.hostname, h.env, ' +
                 'EXISTS(SELECT 1 FROM snippet_hosts sh WHERE sh.host_id = h.id AND sh.snippet_id = :snippet) AS linked ' +
                 'FROM hosts h WHERE h.user_id = :user_id';
             Q.ParamByName('snippet').AsInteger := SnippetID;
@@ -159,7 +185,9 @@ begin
                         Exit(False);
                     end;
                     HostID := Candidate;
-                    Found := Q.FieldByName('linked').AsInteger <> 0;
+                    Found := not Linked or (Q.FieldByName('linked').AsInteger <> 0);
+                    HostName := Q.FieldByName('name').AsString;
+                    HostEnv := Q.FieldByName('env').AsString;
                 end;
                 Q.Next;
             end;
@@ -170,22 +198,60 @@ begin
                 Exit(False);
             end;
         end;
-        Q.SQL.Text := 'SELECT 0 AS scope, id, effect, pattern_mode, title_pattern, window_class, process_exe, case_sensitive, priority ' +
+        if HasMetadata then
+        begin
+            Q.SQL.Text := 'SELECT g.name FROM host_group_links l JOIN host_groups g ON g.id = l.group_id ' +
+                'WHERE l.host_id = :host AND g.user_id = :workspace';
+            Q.ParamByName('host').AsLargeInt := HostID;
+            Q.ParamByName('workspace').AsInteger := UserID;
+            Q.Open;
+            while not Q.Eof do
+            begin
+                Groups := Groups + [Q.Fields[0].AsString];
+                Q.Next;
+            end;
+            Q.Close;
+        end;
+        Q.SQL.Text := 'SELECT 0 AS scope, id, effect, pattern_mode, title_pattern, window_class, process_exe, case_sensitive, priority, '''' AS notes ' +
             'FROM host_window_rules WHERE host_id = :host AND enabled = 1 UNION ALL ' +
-            'SELECT 1, id, effect, pattern_mode, title_pattern, window_class, process_exe, case_sensitive, priority ' +
+            'SELECT 1, id, effect, pattern_mode, title_pattern, window_class, process_exe, case_sensitive, priority, notes ' +
             'FROM snippet_window_rules WHERE snippet_id = :snippet AND enabled = 1 ' +
             'ORDER BY scope, priority DESC, id';
         Q.ParamByName('host').AsLargeInt := HostID;
         Q.ParamByName('snippet').AsInteger := SnippetID;
         Q.Open;
-        HasAllow[0] := False;
-        HasAllow[1] := False;
-        MatchedAllow[0] := False;
-        MatchedAllow[1] := False;
+        for Scope := Low(HasAllow) to High(HasAllow) do
+        begin
+            HasAllow[Scope] := False;
+            MatchedAllow[Scope] := False;
+        end;
         while not Q.Eof do
         begin
             Effect := Q.FieldByName('effect').AsString;
-            if not RuleMatches(Matches) then
+            Scope := Q.FieldByName('scope').AsInteger;
+            Metadata := Q.FieldByName('notes').AsString;
+            if Metadata.StartsWith(HostMetadataRulePrefix, True) then
+            begin
+                Scope := 2;
+                if not ParseHostMetadataCondition(Copy(Metadata, Length(HostMetadataRulePrefix) + 1, MaxInt), FieldName, Value) then
+                begin
+                    Reason := 'Terminal.TargetRuleError';
+                    Exit(False);
+                end;
+                Matches := False;
+                if FieldName = 'env' then
+                    Matches := SameText(HostEnv, Value)
+                else if FieldName = 'name' then
+                    Matches := SameText(HostName, Value)
+                else
+                    for var GroupName in Groups do
+                        if SameText(GroupName, Value) then
+                        begin
+                            Matches := True;
+                            Break;
+                        end;
+            end
+            else if not RuleMatches(Matches) then
             begin
                 Reason := 'Terminal.TargetRuleError';
                 Exit(False);
@@ -200,19 +266,36 @@ begin
             end
             else
             begin
-                Scope := Q.FieldByName('scope').AsInteger;
                 HasAllow[Scope] := True;
                 MatchedAllow[Scope] := MatchedAllow[Scope] or Matches;
             end;
             Q.Next;
         end;
         Result := (not HasAllow[0] or MatchedAllow[0]) and
-            (not HasAllow[1] or MatchedAllow[1]);
+            (not HasAllow[1] or MatchedAllow[1]) and (not HasAllow[2] or MatchedAllow[2]);
         if not Result then
             Reason := 'Terminal.TargetNoAllow';
     finally
         Q.Free;
     end;
+end;
+
+function AllowsSnippetWindow(Connection: TFDConnection; SnippetID, UserID: Integer;
+    const Window: TWindowMonitorInfo; const Windows: TArray<TWindowMonitorInfo>;
+    out Reason: string): Boolean;
+var
+    Other: TWindowMonitorInfo;
+    Ambiguous: Boolean;
+begin
+    Ambiguous := False;
+    for Other in Windows do
+        if (Other.HWND <> Window.HWND) and SameText(Other.WindowTitle, Window.WindowTitle) and
+            SameText(Other.WindowClass, Window.WindowClass) and SameText(Other.ExeName, Window.ExeName) then
+        begin
+            Ambiguous := True;
+            Break;
+        end;
+    Result := AllowsSnippetTarget(Connection, SnippetID, UserID, Window, Reason, Ambiguous);
 end;
 
 end.

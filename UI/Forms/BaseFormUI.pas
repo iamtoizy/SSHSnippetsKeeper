@@ -634,6 +634,12 @@ begin
 
     FAppContext := AppContext;
 
+    if not Assigned(FHelpManager) then
+    begin
+        FHelpManager := TUIHoverHelpManager.Create(Self);
+        FHelpManager.OnShowHelp := DoShowHelp;
+    end;
+
     // Применяем локализацию
     TUIStateLoader.ApplyTranslations(Self);
 

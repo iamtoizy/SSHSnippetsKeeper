@@ -176,9 +176,9 @@ begin
             // Список правил и панель шаблонов скрываются, редактор поднимается наверх
             Instance.pTemplates.Visible := False;
             Instance.pList.Visible := False;
-            Instance.pEditor.Top := 32;
-            Instance.pPreview.Top := 298;
-            Instance.pPreview.Height := Instance.ClientHeight - 41 - 298;
+            Instance.pEditor.Top := Instance.lblTitle.Top + Instance.lblTitle.Height + Instance.ScaleValue(5);
+            Instance.pPreview.Top := Instance.pEditor.Top + Instance.pEditor.Height;
+            Instance.ClientHeight := Instance.pPreview.Top + Instance.pPreview.Height + Instance.pBottom.Height;
         end
         else
         begin
