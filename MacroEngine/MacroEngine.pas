@@ -28,7 +28,7 @@ const
     // через BuildMacroStartExpr. Короткие формы {UUID}, {COUNTER},
     // {DATETIME:fmt}, {ENV:VAR}, {CLIPBOARD} и т.д.
     MACRO_BASE_NAMES: TArray<string> = [
-        'CLEAR_LINE', 'CLIPBOARD', 'COUNTER', 'DATETIME', 'ENTER', 'ENV',
+        'CLEAR_LINE', 'CLIPBOARD', 'COUNTER', 'CVAR', 'DATETIME', 'ENTER', 'ENV',
         'INPUT', 'KEYDELAY', 'LOCAL', 'RANDOM', 'SENDKEY', 'SENDKEYEX', 'SLEEP', 'UUID'
     ];
 
@@ -84,6 +84,10 @@ type
         procedure PreCollectInputs(const Actions: TArray<IScriptAction>; Context: TMacroContext);
         // Транскрипт сухого прогона: шаги без исполнения, COUNTER не потребляется
         function DryRunTranscript(const Text: string; Context: TMacroContext): TArray<TTranscriptLine>;
+        // Значения макросов в одной строке без печати ({DATETIME}, {ENV},
+        // {CVAR}, текст): переменные шага резолвятся так до старта печати;
+        // COUNTER/INPUT/LOCAL не раскрываются - остаются как есть
+        function ResolveSingleLine(const Text: string; Context: TMacroContext): string;
     end;
 
 implementation
@@ -106,6 +110,22 @@ begin
         if N = AName then
             Exit;
     Result := False;
+end;
+
+// Значение переменной из списка "ИМЯ=значение" (без учёта регистра имени:
+// имена переменных в цепочках регистронезависимы, как ключи сообщений)
+function ChainVarLookup(const AVariables: TArray<string>; const AName: string): string;
+var
+    Entry: string;
+    P: Integer;
+begin
+    Result := '';
+    for Entry in AVariables do
+    begin
+        P := Pos('=', Entry);
+        if (P > 0) and SameText(Copy(Entry, 1, P - 1), AName) then
+            Exit(Copy(Entry, P + 1, MaxInt));
+    end;
 end;
 
 function BuildMacroStartExpr: string;
@@ -505,9 +525,16 @@ begin
             end;
 
             if (ValueDir = 'DATETIME') or (ValueDir = 'UUID') or (ValueDir = 'RANDOM') or
-               (ValueDir = 'COUNTER') or (ValueDir = 'ENV') or (ValueDir = 'CLIPBOARD') then
+               (ValueDir = 'COUNTER') or (ValueDir = 'ENV') or (ValueDir = 'CLIPBOARD') or
+               (ValueDir = 'CVAR') then
             begin
-                if (ValueDir = 'ENV') and (ValueArg = '') then
+                // ENV и CVAR требуют аргумент: без него это опечатка
+                if ((ValueDir = 'ENV') or (ValueDir = 'CVAR')) and (ValueArg = '') then
+                begin
+                    Token.Kind := tkUnknown;
+                    Token.Text := Match.Value;
+                end
+                else if (ValueDir = 'CVAR') and (not IsValidChainVarName(ValueArg)) then
                 begin
                     Token.Kind := tkUnknown;
                     Token.Text := Match.Value;
@@ -863,7 +890,11 @@ begin
     else if Token.Text = 'ENV' then
         Result := GetEnvironmentVariable(Token.DefaultValue)
     else if Token.Text = 'CLIPBOARD' then
-        Result := GetClipboardTextSync;
+        Result := GetClipboardTextSync
+    else if Token.Text = 'CVAR' then
+        // Переменная не задана - печатать нечего: пустая строка безопаснее
+        // случайного значения; присваивания шага уже выполнены до печати
+        Result := ChainVarLookup(Context.Variables, Token.DefaultValue);
 end;
 
 function TMacroEngine.InputDescriptors(const Text: string): TArray<TMacroParamDescriptor>;
@@ -1067,6 +1098,49 @@ begin
         Result := Lines.ToArray;
     finally
         Lines.Free;
+    end;
+end;
+
+function TMacroEngine.ResolveSingleLine(const Text: string; Context: TMacroContext): string;
+var
+    Tokens: TArray<TMacroToken>;
+    Token: TMacroToken;
+    Sb: TStringBuilder;
+    RunState: TCounterRunState;
+begin
+    Tokens := GetTokens(Text);
+    Sb := TStringBuilder.Create(Length(Text));
+    try
+        RunState := Default(TCounterRunState);
+        for Token in Tokens do
+        begin
+            case Token.Kind of
+                tkValue:
+                    // Макрос значения ({DATETIME}, {ENV}, {CVAR}, {CLIPBOARD},
+                    // {UUID}, {RANDOM}) раскрывается сразу; COUNTER в значении
+                    // переменной бессмыслен - оставляем как есть
+                    if Token.Text = 'COUNTER' then
+                        Sb.Append(Copy(Text, Token.StartOffset, Token.Length))
+                    else
+                        Sb.Append(ResolveValueToken(Token, Context, RunState));
+                tkInput, tkLocal:
+                    // Интерактивные и исполнительные макросы в значении
+                    // переменной не вычисляются: остаются литералом
+                    Sb.Append(Copy(Text, Token.StartOffset, Token.Length));
+                tkText:
+                    Sb.Append(Token.Text);
+                tkEnter:
+                    Sb.Append(#10);
+                tkSleep, tkKeyDelay, tkClearLine, tkSendKey:
+                    ; // директивы печати в значении переменной не имеют смысла
+                tkUnknown:
+                    // Неизвестное - литералом: пусть видно, что не раскрылось
+                    Sb.Append(Copy(Text, Token.StartOffset, Token.Length));
+            end;
+        end;
+        Result := Sb.ToString;
+    finally
+        Sb.Free;
     end;
 end;
 

@@ -2252,6 +2252,13 @@
         "MoveDown": "Down",
         "PauseSec": "Pause after step, sec:",
         "PauseHint": "Delay after the selected step before the next one",
+        "TimeoutSec": "Step timeout, sec:",
+        "TimeoutHint": "Maximum typing time for the selected step; 0 - default limit of 20 seconds",
+        "TargetWindow": "Step target window:",
+        "TargetWindowHint": "Title substring or window class; empty - the chain's common window",
+        "ContinueOnError": "Continue the chain after a step error",
+        "Vars": "Step variables (NAME=value):",
+        "VarsHint": "One assignment per line; referenced from snippets as {CVAR:NAME}",
         "Library": "Snippet library",
         "Search": "Search...",
         "LibraryHint": "Or double-click a snippet",
@@ -2259,8 +2266,13 @@
         "ColStep": "No",
         "ColSnippet": "Snippet",
         "ColPause": "Pause, sec",
+        "ColFlags": "Options",
         "ColWorkspace": "Workspace",
-        "Untitled": "(untitled)"
+        "Untitled": "(untitled)",
+        "FlagCoe": "cont.",
+        "FlagTimeout": "T",
+        "FlagTarget": "W",
+        "FlagVars": "$"
       },
       "Run": {
         "PanelTitle": "Chain execution",
@@ -2270,6 +2282,8 @@
         "ErrorActive": "A chain is already running.",
         "ErrorMissingSnippet": "Step %d: snippet not found, chain stopped.",
         "ErrorStalledStep": "Step %d: typing is unresponsive, step aborted, chain stopped.",
+        "ErrorStepWindow": "Step %d: target window \"%s\" not found, chain stopped.",
+        "SummaryFailedSteps": "Chain finished with errors: %d step(s) failed (continue-on-error).",
         "ErrorWindow": "Target window is unavailable, chain stopped."
       },
       "DeleteConfirm": "Delete chain \"%s\"?",

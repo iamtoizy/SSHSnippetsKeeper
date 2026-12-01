@@ -2,7 +2,7 @@
 -- (Data\Database.pas) и явные PRAGMA при /newdb (Data\Database.Migrations.pas).
 -- Здесь PRAGMA соединения не задаются: baseline применяется в транзакции,
 -- где synchronous/journal_mode менять нельзя, а foreign_keys - no-op.
-PRAGMA user_version = 16; -- Должно совпадать с APP_DB_VERSION в Data\Database.Migrations.pas
+PRAGMA user_version = 17; -- Должно совпадать с APP_DB_VERSION в Data\Database.Migrations.pas
 
 ---------------------------------------------------------
 -- 1. USERS (Рабочие пространства / Workspaces)
@@ -271,14 +271,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS ix_chains_name_user ON snippet_chains(name COL
 CREATE INDEX IF NOT EXISTS ix_chains_user ON snippet_chains(user_id);
 
 ---------------------------------------------------------
--- 12.1. SNIPPET CHAIN STEPS (Шаги цепочки: порядок, пауза после шага)
+-- 12.1. SNIPPET CHAIN STEPS (Шаги цепочки: порядок, пауза после шага,
+--       v17: таймаут печати, целевое окно, continue-on-error, переменные)
 ---------------------------------------------------------
 CREATE TABLE IF NOT EXISTS snippet_chain_steps (
-  id         INTEGER PRIMARY KEY,
-  chain_id   INTEGER NOT NULL,
-  position   INTEGER NOT NULL,
-  snippet_id INTEGER NOT NULL,
-  pause_ms   INTEGER NOT NULL DEFAULT 0 CHECK (pause_ms >= 0),
+  id                INTEGER PRIMARY KEY,
+  chain_id          INTEGER NOT NULL,
+  position          INTEGER NOT NULL,
+  snippet_id        INTEGER NOT NULL,
+  pause_ms          INTEGER NOT NULL DEFAULT 0 CHECK (pause_ms >= 0),
+  timeout_ms        INTEGER NOT NULL DEFAULT 0 CHECK (timeout_ms >= 0), -- 0 = стандартный лимит (20 с)
+  target_window     TEXT NOT NULL DEFAULT '',    -- '' = окно цепочки, иначе подстрока заголовка/класс
+  continue_on_error INTEGER NOT NULL DEFAULT 0,  -- 1 = ошибка шага не останавливает цепочку
+  vars              TEXT NOT NULL DEFAULT '',    -- присваивания "ИМЯ=значение", перевод строки - разделитель
   FOREIGN KEY (chain_id)   REFERENCES snippet_chains(id) ON DELETE CASCADE,
   FOREIGN KEY (snippet_id) REFERENCES snippets(id)       ON DELETE CASCADE
 );

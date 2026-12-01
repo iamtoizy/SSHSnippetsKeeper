@@ -171,7 +171,11 @@ begin
     try
         Query.SQL.Text :=
             'SELECT s.id, s.chain_id, s.position, s.snippet_id, ' +
-            'COALESCE(sn.title, '''') AS snippet_title, s.pause_ms ' +
+            'COALESCE(sn.title, '''') AS snippet_title, s.pause_ms, ' +
+            'COALESCE(s.timeout_ms, 0) AS timeout_ms, ' +
+            'COALESCE(s.target_window, '''') AS target_window, ' +
+            'COALESCE(s.continue_on_error, 0) AS continue_on_error, ' +
+            'COALESCE(s.vars, '''') AS vars ' +
             'FROM snippet_chain_steps s ' +
             'LEFT JOIN snippets sn ON sn.id = s.snippet_id ' +
             'WHERE s.chain_id = :cid ORDER BY s.position, s.id';
@@ -186,6 +190,10 @@ begin
             Step.SnippetID := Query.FieldByName('snippet_id').AsInteger;
             Step.SnippetTitle := Query.FieldByName('snippet_title').AsString;
             Step.PauseMs := Query.FieldByName('pause_ms').AsInteger;
+            Step.TimeoutMs := Query.FieldByName('timeout_ms').AsInteger;
+            Step.TargetWindow := Query.FieldByName('target_window').AsString;
+            Step.ContinueOnError := Query.FieldByName('continue_on_error').AsInteger <> 0;
+            Step.Vars := Query.FieldByName('vars').AsString;
 
             List.Add(Step);
             Query.Next;
@@ -210,13 +218,20 @@ begin
             Q.ParamByName('cid').AsInteger := ChainID;
             ExecSQLWithRetry(Q);
 
-            Q.SQL.Text := 'INSERT INTO snippet_chain_steps (chain_id, position, snippet_id, pause_ms) VALUES (:cid, :pos, :sid, :pause)';
+            Q.SQL.Text :=
+                'INSERT INTO snippet_chain_steps ' +
+                '(chain_id, position, snippet_id, pause_ms, timeout_ms, target_window, continue_on_error, vars) ' +
+                'VALUES (:cid, :pos, :sid, :pause, :timeout, :twin, :coe, :vars)';
             for I := 0 to High(Steps) do
             begin
                 Q.ParamByName('cid').AsInteger := ChainID;
                 Q.ParamByName('pos').AsInteger := I;
                 Q.ParamByName('sid').AsInteger := Steps[I].SnippetID;
                 Q.ParamByName('pause').AsInteger := Steps[I].PauseMs;
+                Q.ParamByName('timeout').AsInteger := Steps[I].TimeoutMs;
+                Q.ParamByName('twin').AsString := Steps[I].TargetWindow;
+                Q.ParamByName('coe').AsInteger := Ord(Steps[I].ContinueOnError);
+                Q.ParamByName('vars').AsString := Steps[I].Vars;
                 ExecSQLWithRetry(Q);
             end;
 

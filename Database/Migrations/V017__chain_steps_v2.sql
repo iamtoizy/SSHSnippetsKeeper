@@ -1,0 +1,20 @@
+---------------------------------------------------------
+-- V017: Chains 2.0 - свойства шага цепочки.
+--
+-- snippet_chain_steps получает четыре колонки:
+--   timeout_ms          INTEGER NOT NULL DEFAULT 0
+--     Лимит живой печати шага, мс. 0 = стандартный
+--     (STEP_STALL_TIMEOUT_MS, 20000 в ChainRunnerController).
+--   target_window       TEXT NOT NULL DEFAULT ''
+--     Целевое окно шага: '' = общее окно цепочки, иначе
+--     подстрока заголовка или класс окна.
+--   continue_on_error   INTEGER NOT NULL DEFAULT 0
+--     1 = ошибка шага не останавливает цепочку.
+--   vars                TEXT NOT NULL DEFAULT ''
+--     Присваивания переменных шага "ИМЯ=значение",
+--     перевод строки - разделитель.
+--
+-- ALTER TABLE ADD COLUMN не поддерживает IF NOT EXISTS, поэтому
+-- добавление колонок проверяет раннер миграций (TDatabaseMigrator)
+-- по pragma_table_info.
+---------------------------------------------------------

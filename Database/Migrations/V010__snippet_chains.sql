@@ -20,6 +20,10 @@ CREATE TABLE IF NOT EXISTS snippet_chain_steps (
   position   INTEGER NOT NULL,
   snippet_id INTEGER NOT NULL,
   pause_ms   INTEGER NOT NULL DEFAULT 0 CHECK (pause_ms >= 0),
+  timeout_ms        INTEGER NOT NULL DEFAULT 0 CHECK (timeout_ms >= 0),
+  target_window     TEXT NOT NULL DEFAULT '',
+  continue_on_error INTEGER NOT NULL DEFAULT 0,
+  vars              TEXT NOT NULL DEFAULT '',
   FOREIGN KEY (chain_id)   REFERENCES snippet_chains(id) ON DELETE CASCADE,
   FOREIGN KEY (snippet_id) REFERENCES snippets(id)       ON DELETE CASCADE
 );

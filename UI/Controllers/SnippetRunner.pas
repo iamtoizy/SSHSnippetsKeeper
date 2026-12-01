@@ -25,6 +25,9 @@ type
         // ExecuteSnippetInWindow: строки аудита шага получают chain_id/chain_step
         ChainAuditID: Integer;
         ChainAuditStep: Integer;
+        // Накопленные переменные цепочки (Chains 2.0): {CVAR:ИМЯ} читает
+        // отсюда; для одиночного сниппета и «выполнить по порядку» пуст
+        ChainVariables: TArray<string>;
         // Глобальный флаг «идёт интерактивная прелюдия макроса» (диалоги,
         // валидация, выбор окна). class var - чтобы сигнал был виден всем
         // читателям: WM_ACTIVATEAPP в MainForm, цепочкам, диагностике
@@ -86,6 +89,7 @@ begin
     FAppContext := AppContext;
     ChainAuditID := 0;
     ChainAuditStep := 0;
+    ChainVariables := nil;
 end;
 
 class procedure TSnippetRunner.CheckUIThread;
@@ -154,6 +158,7 @@ begin
     Context.UserCanceled := False;
     Context.SnippetID := SnippetID;
     Context.UserID := FUserID;
+    Context.Variables := ChainVariables;
     Context.LocalOptions.TimeoutMs := AppContext.SettingsManager.Data.Local.TimeoutMs;
     Context.LocalOptions.MaxOutputBytes := AppContext.SettingsManager.Data.Local.MaxOutputBytes;
     Context.LocalOptions.Mode := AppContext.SettingsManager.Data.Local.Mode;

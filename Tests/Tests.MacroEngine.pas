@@ -170,6 +170,20 @@ type
         procedure DryRun_Counter_NotConsumed;
         [Test]
         procedure DryRun_SendKey_Detail;
+        [Test]
+        procedure ChainVar_ParsedAsValueAction;
+        [Test]
+        procedure ChainVar_MissingName_Unknown;
+        [Test]
+        procedure ChainVar_BadName_Unknown;
+        [Test]
+        procedure ChainVar_ResolvedFromContext;
+        [Test]
+        procedure ChainVar_MissingVar_TypesEmpty;
+        [Test]
+        procedure ResolveSingleLine_ExpandsValues_KeepsLiteral;
+        [Test]
+        procedure BashDollarVar_RemainsPlainText;
     end;
 
 implementation
@@ -2031,6 +2045,153 @@ begin
         Assert.AreEqual('{SENDKEY CTRL+ENTER}', Lines[0].Macro);
     finally
         Ctx.Free;
+        Engine.Free;
+    end;
+end;
+
+procedure TMacroEngineTests.ChainVar_ParsedAsValueAction;
+var
+    Engine: TMacroEngine;
+    Ctx: TMacroContext;
+    Actions: TArray<IScriptAction>;
+    Rec: TRecorderExecutor;
+begin
+    Engine := TMacroEngine.Create;
+    Ctx := MakeContext;
+    Rec := TRecorderExecutor.Create;
+    try
+        Ctx.Variables := TArray<string>.Create('HOST=db01', 'PORT=5432');
+        Ctx.Executor := Rec;
+        // ssh + {CVAR:HOST} + " -p " + {CVAR:PORT} = 4 действия
+        Actions := Engine.Parse('ssh {CVAR:HOST} -p {CVAR:PORT}', Ctx);
+        Assert.AreEqual(4, Integer(Length(Actions)));
+        for var I := 0 to High(Actions) do
+            Actions[I].Execute;
+        Assert.AreEqual('ssh db01 -p 5432', Rec.Recorded);
+    finally
+        Ctx.Free;
+        Engine.Free;
+    end;
+end;
+
+procedure TMacroEngineTests.ChainVar_MissingName_Unknown;
+var
+    Engine: TMacroEngine;
+    Tokens: TArray<TMacroToken>;
+    T: TMacroToken;
+    Unknown: Integer;
+begin
+    Engine := TMacroEngine.Create;
+    try
+        // {CVAR} без аргумента - неизвестный макрос (красная карточка)
+        Tokens := Engine.GetTokens('x {CVAR} y');
+        Unknown := 0;
+        for T in Tokens do
+            if T.Kind = tkUnknown then
+                Inc(Unknown);
+        Assert.AreEqual(1, Unknown);
+        // Fail-closed: опечатка {CVAR} без аргумента блокирует запуск
+        Assert.AreEqual(1, Integer(Length(Engine.ValidateCommands('x {CVAR} y'))));
+    finally
+        Engine.Free;
+    end;
+end;
+
+procedure TMacroEngineTests.ChainVar_BadName_Unknown;
+var
+    Engine: TMacroEngine;
+    Tokens: TArray<TMacroToken>;
+begin
+    Engine := TMacroEngine.Create;
+    try
+        Tokens := Engine.GetTokens('{CVAR:BAD NAME}');
+        Assert.AreEqual(1, Integer(Length(Tokens)));
+        Assert.AreEqual(tkUnknown, Tokens[0].Kind);
+    finally
+        Engine.Free;
+    end;
+end;
+
+procedure TMacroEngineTests.ChainVar_ResolvedFromContext;
+var
+    Engine: TMacroEngine;
+    Ctx: TMacroContext;
+    Actions: TArray<IScriptAction>;
+    Rec: TRecorderExecutor;
+begin
+    Engine := TMacroEngine.Create;
+    Ctx := MakeContext;
+    Rec := TRecorderExecutor.Create;
+    try
+        // Имя без учёта регистра: присваивание HOST, чтение {CVAR:Host}
+        Ctx.Variables := TArray<string>.Create('HOST=alpha');
+        Ctx.Executor := Rec;
+        Actions := Engine.Parse('{CVAR:Host}', Ctx);
+        Actions[0].Execute;
+        Assert.AreEqual('alpha', Rec.Recorded);
+    finally
+        Ctx.Free;
+        Engine.Free;
+    end;
+end;
+
+procedure TMacroEngineTests.ChainVar_MissingVar_TypesEmpty;
+var
+    Engine: TMacroEngine;
+    Ctx: TMacroContext;
+    Actions: TArray<IScriptAction>;
+    Rec: TRecorderExecutor;
+begin
+    Engine := TMacroEngine.Create;
+    Ctx := MakeContext;
+    Rec := TRecorderExecutor.Create;
+    try
+        Ctx.Executor := Rec;
+        Actions := Engine.Parse('[{CVAR:NOT_SET}]', Ctx);
+        Actions[0].Execute;
+        Actions[1].Execute;
+        Actions[2].Execute;
+        Assert.AreEqual('[]', Rec.Recorded);
+    finally
+        Ctx.Free;
+        Engine.Free;
+    end;
+end;
+
+procedure TMacroEngineTests.ResolveSingleLine_ExpandsValues_KeepsLiteral;
+var
+    Engine: TMacroEngine;
+    Ctx: TMacroContext;
+begin
+    Engine := TMacroEngine.Create;
+    Ctx := MakeContext;
+    try
+        // {ENV} раскрывается, {CVAR} читает контекст, COUNTER и INPUT
+        // остаются литералом, {SLEEP} выбрасывается
+        Ctx.Variables := TArray<string>.Create('BASE=api');
+        Assert.AreEqual('api ' + string(GetEnvironmentVariable('TEMP')),
+            Engine.ResolveSingleLine('{CVAR:BASE} {ENV:TEMP}', Ctx));
+        Assert.AreEqual('n={COUNTER}', Engine.ResolveSingleLine('n={COUNTER}', Ctx));
+        Assert.AreEqual('p={INPUT:x}', Engine.ResolveSingleLine('p={INPUT:x}', Ctx));
+        Assert.AreEqual('ab', Engine.ResolveSingleLine('a{SLEEP 100}b', Ctx));
+    finally
+        Ctx.Free;
+        Engine.Free;
+    end;
+end;
+
+procedure TMacroEngineTests.BashDollarVar_RemainsPlainText;
+var
+    Engine: TMacroEngine;
+    Tokens: TArray<TMacroToken>;
+begin
+    // ${VAR} - bash-сигильная переменная: не макрос, даже с VAR в реестре имён
+    Engine := TMacroEngine.Create;
+    try
+        Tokens := Engine.GetTokens('export PATH=${VAR}:/bin');
+        Assert.AreEqual(0, Integer(Length(Engine.ValidateCommands('export PATH=${VAR}:/bin'))));
+        Assert.AreEqual('export PATH=${VAR}:/bin', StripMacroSyntax('export PATH=${VAR}:/bin'));
+    finally
         Engine.Free;
     end;
 end;

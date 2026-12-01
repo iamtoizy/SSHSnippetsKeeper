@@ -129,6 +129,10 @@ begin
             Conditions.Add('r.run_at <= :to_epoch');
         if Filter.HasStatus then
             Conditions.Add('r.status = :status');
+        if Filter.ChainID > 0 then
+            Conditions.Add('r.chain_id = :chain_id');
+        if Filter.ChainStep > 0 then
+            Conditions.Add('r.chain_step = :chain_step');
 
         SQL := SQL_SELECT;
         if Conditions.Count > 0 then
@@ -152,6 +156,10 @@ begin
             Query.ParamByName('to_epoch').AsLargeInt := Filter.ToEpoch;
         if Filter.HasStatus then
             Query.ParamByName('status').AsString := RunStatusToText(Filter.Status);
+        if Filter.ChainID > 0 then
+            Query.ParamByName('chain_id').AsInteger := Filter.ChainID;
+        if Filter.ChainStep > 0 then
+            Query.ParamByName('chain_step').AsInteger := Filter.ChainStep;
         if Filter.Limit > 0 then
             Query.ParamByName('limit').AsInteger := Filter.Limit;
 

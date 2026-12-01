@@ -27,7 +27,7 @@ const
     //   5) синхронизировать "PRAGMA user_version" в Database\Schema\000_schema_init.sql
     // Экспортирована в interface, потому что Tests.DbMigrations обращается к ней
     // напрямую через uses. Из implementation тесты не увидят эту константу.
-    APP_DB_VERSION = 16;
+    APP_DB_VERSION = 17;
 
     // Сколько последних резервных копий хранится рядом с файлом БД
     // Экспортирована для тестов (Tests.DbMigrations)
@@ -64,6 +64,7 @@ type
         function ColumnExists(const ATableName, AColumnName: string): Boolean;
         procedure EnsureSnippetColumn(const AColumnName, ADDL: string);
         procedure EnsureChainColumn(const AColumnName, ADDL: string);
+        procedure EnsureChainStepColumn(const AColumnName, ADDL: string);
         procedure EnsureRunColumn(const AColumnName, ADDL: string);
         procedure EnsureRunIndexes;
         procedure ApplyColumnGuards(AVersion: Integer);
@@ -234,7 +235,7 @@ const
     // Реестр применяемых миграций, по возрастанию версии.
     // v2..v6 в истории не выделялись отдельными шагами - их изменения
     // включены в базовый скрипт V001 (все шаги идемпотентны).
-    MIGRATIONS: array [0..10] of TMigrationStep = (
+    MIGRATIONS: array [0..11] of TMigrationStep = (
         (Version: 1;  ResourceName: 'SCHEMA_MIGRATION_001'),
         (Version: 7;  ResourceName: 'SCHEMA_MIGRATION_007'),
         (Version: 8;  ResourceName: 'SCHEMA_MIGRATION_008'),
@@ -245,7 +246,8 @@ const
         (Version: 13; ResourceName: 'SCHEMA_MIGRATION_013'),
         (Version: 14; ResourceName: 'SCHEMA_MIGRATION_014'),
         (Version: 15; ResourceName: 'SCHEMA_MIGRATION_015'),
-        (Version: 16; ResourceName: 'SCHEMA_MIGRATION_016')
+        (Version: 16; ResourceName: 'SCHEMA_MIGRATION_016'),
+        (Version: 17; ResourceName: 'SCHEMA_MIGRATION_017')
     );
 
 function LoadSQLResource(const ResourceName: string): string;
@@ -362,6 +364,13 @@ begin
         11: EnsureSnippetColumn('language', 'TEXT NOT NULL DEFAULT ''bash''');
         12: EnsureSnippetColumn('language_locked', 'INTEGER NOT NULL DEFAULT 0');
         14: EnsureChainColumn('auto_enter', 'INTEGER NOT NULL DEFAULT 0');
+        17:
+        begin
+            EnsureChainStepColumn('timeout_ms', 'INTEGER NOT NULL DEFAULT 0');
+            EnsureChainStepColumn('target_window', 'TEXT NOT NULL DEFAULT ' + QuotedStr(''));
+            EnsureChainStepColumn('continue_on_error', 'INTEGER NOT NULL DEFAULT 0');
+            EnsureChainStepColumn('vars', 'TEXT NOT NULL DEFAULT ' + QuotedStr(''));
+        end;
         16:
         begin
             EnsureRunColumn('command_snapshot', 'TEXT NOT NULL DEFAULT ' + QuotedStr(''));
@@ -401,6 +410,16 @@ begin
     // SAST-триаж: аналогично EnsureSnippetColumn - литеральные аргументы
     // из ApplyColumnGuards (case 14), идентификатор DDL параметром не передаётся.
     FConnection.ExecSQL(Format('ALTER TABLE snippet_chains ADD COLUMN %s %s', [AColumnName, ADDL]));
+end;
+
+procedure TDatabaseMigrator.EnsureChainStepColumn(const AColumnName, ADDL: string);
+begin
+    if (not TableExists('snippet_chain_steps')) or ColumnExists('snippet_chain_steps', AColumnName) then
+        Exit;
+
+    // SAST-триаж: аналогично EnsureSnippetColumn - литеральные аргументы
+    // из ApplyColumnGuards (case 17), идентификатор DDL параметром не передаётся.
+    FConnection.ExecSQL(Format('ALTER TABLE snippet_chain_steps ADD COLUMN %s %s', [AColumnName, ADDL]));
 end;
 
 procedure TDatabaseMigrator.EnsureRunColumn(const AColumnName, ADDL: string);

@@ -122,6 +122,10 @@ begin
             raise Exception.Create(TUIStateLoader.GetMessage('Chains.Error.SnippetNotFound', [I + 1]));
         if Normalized[I].PauseMs < 0 then
             Normalized[I].PauseMs := 0;
+        if Normalized[I].TimeoutMs < 0 then
+            Normalized[I].TimeoutMs := 0;
+        Normalized[I].TargetWindow := Trim(Normalized[I].TargetWindow);
+        Normalized[I].Vars := NormalizeChainVars(Normalized[I].Vars);
         Normalized[I].Position := I;
     end;
 

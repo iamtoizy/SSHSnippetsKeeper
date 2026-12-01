@@ -40,6 +40,8 @@ type
         [Test]
         procedure GetSteps_OrderAndTitles;
         [Test]
+        procedure GetSteps_NewFieldsRoundtrip;
+        [Test]
         procedure ReplaceSteps_ReplacesAll;
         [Test]
         procedure DeleteChain_CascadesSteps;
@@ -47,6 +49,10 @@ type
         procedure DeleteSnippet_CascadesSteps;
         [Test]
         procedure ReplaceSteps_NegativePauseRejected;
+        [Test]
+        procedure ReplaceSteps_NegativeTimeoutRejected;
+        [Test]
+        procedure NormalizeVars_TrimsAndDropsInvalid;
     end;
 
 implementation
@@ -238,6 +244,29 @@ begin
     Assert.AreEqual(500, Steps[1].PauseMs);
 end;
 
+procedure TChainsTests.GetSteps_NewFieldsRoundtrip;
+var
+    ChainID, S1: Integer;
+    Steps: TArray<TChainStepDTO>;
+begin
+    ChainID := AddChain('deploy', 1);
+    S1 := AddSnippet('first step');
+
+    // Прямая вставка со всеми новыми колонками, затем чтение репозиторием
+    FConn.ExecSQL(
+        'INSERT INTO snippet_chain_steps ' +
+        '(chain_id, position, snippet_id, pause_ms, timeout_ms, target_window, continue_on_error, vars) ' +
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [ChainID, 0, S1, 250, 30000, 'prod-server', 1, 'HOST=prod' + #10 + 'PORT=22']);
+
+    Steps := FRepo.GetSteps(ChainID);
+    Assert.AreEqual(1, Integer(Length(Steps)));
+    Assert.AreEqual(30000, Steps[0].TimeoutMs);
+    Assert.AreEqual('prod-server', Steps[0].TargetWindow);
+    Assert.IsTrue(Steps[0].ContinueOnError);
+    Assert.AreEqual('HOST=prod' + #10 + 'PORT=22', Steps[0].Vars);
+end;
+
 procedure TChainsTests.ReplaceSteps_ReplacesAll;
 var
     ChainID, S1, S2: Integer;
@@ -254,6 +283,10 @@ begin
     Steps[0] := Default(TChainStepDTO);
     Steps[0].SnippetID := S2;
     Steps[0].PauseMs := 1000;
+    Steps[0].TimeoutMs := 45000;
+    Steps[0].TargetWindow := 'staging';
+    Steps[0].ContinueOnError := True;
+    Steps[0].Vars := 'ENV_NAME=stage';
     Steps[1] := Default(TChainStepDTO);
     Steps[1].SnippetID := S1;
     Steps[1].PauseMs := 0;
@@ -264,6 +297,10 @@ begin
     Assert.AreEqual(2, Integer(Length(Steps)));
     Assert.AreEqual(S2, Steps[0].SnippetID);
     Assert.AreEqual(1000, Steps[0].PauseMs);
+    Assert.AreEqual(45000, Steps[0].TimeoutMs);
+    Assert.AreEqual('staging', Steps[0].TargetWindow);
+    Assert.IsTrue(Steps[0].ContinueOnError);
+    Assert.AreEqual('ENV_NAME=stage', Steps[0].Vars);
     Assert.AreEqual(0, Steps[0].Position);
     Assert.AreEqual(S1, Steps[1].SnippetID);
     Assert.AreEqual(1, Steps[1].Position);
@@ -312,6 +349,35 @@ begin
 
     Action := procedure begin FRepo.ReplaceSteps(ChainID, Steps); end;
     Assert.WillRaise(Action, ESQLiteNativeException);
+end;
+
+procedure TChainsTests.ReplaceSteps_NegativeTimeoutRejected;
+var
+    ChainID, S1: Integer;
+    Steps: TArray<TChainStepDTO>;
+    Action: TProc;
+begin
+    ChainID := AddChain('deploy', 1);
+    S1 := AddSnippet('first step');
+
+    SetLength(Steps, 1);
+    Steps[0] := Default(TChainStepDTO);
+    Steps[0].SnippetID := S1;
+    Steps[0].TimeoutMs := -1000;
+
+    Action := procedure begin FRepo.ReplaceSteps(ChainID, Steps); end;
+    Assert.WillRaise(Action, ESQLiteNativeException);
+end;
+
+procedure TChainsTests.NormalizeVars_TrimsAndDropsInvalid;
+begin
+    // Валидные сохраняются, мусор отбрасывается
+    Assert.AreEqual('A=1' + #10 + 'B_2=x y',
+        NormalizeChainVars('  A = 1 '#13#10#13#10'B_2=x y'#13#10'нет имени'#13#10'=novalue'#13#10'9BAD=x'));
+
+    // Пустой вход и лимит значения
+    Assert.AreEqual('', NormalizeChainVars(''));
+    Assert.AreEqual('', NormalizeChainVars('A=' + StringOfChar('x', 2000)));
 end;
 
 initialization

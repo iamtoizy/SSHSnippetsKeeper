@@ -36,6 +36,9 @@ type
         procedure V015_UpgradesAndPreservesRunHistory;
 
         [Test]
+        procedure V017_UpgradesChainStepsAndKeepsDefaults;
+
+        [Test]
         procedure RunAudit_OneRowPerRun_StatsViaTrigger;
 
         [Test]
@@ -72,6 +75,7 @@ uses
     Core.Entities.RunAudit,
     Core.Interfaces.Services,
     Data.Database.Security,
+    FireDAC.Phys.SQLiteWrapper,
     RunAuditRepository,
     RunAuditService,
     SecurityScanner,
@@ -276,11 +280,12 @@ begin
     Migrator := TDatabaseMigrator.Create(FConn, ':memory:', LoadMigrationSQL);
     try
         Migrator.Run;
-        Assert.AreEqual(1, Migrator.AppliedCount);
+        // V016 и V017 обе применяются: тест останавливался на V015
+        Assert.AreEqual(2, Migrator.AppliedCount);
     finally
         Migrator.Free;
     end;
-    Assert.AreEqual(16, Integer(FConn.ExecSQLScalar('PRAGMA user_version')));
+    Assert.AreEqual(17, Integer(FConn.ExecSQLScalar('PRAGMA user_version')));
     Assert.AreEqual('typed', string(FConn.ExecSQLScalar('SELECT status FROM snippet_runs')));
 
     Audit := TRunAuditService.Create(TRunAuditRepository.Create(FConn),
@@ -321,11 +326,72 @@ begin
         'SELECT COUNT(*) FROM snippet_runs WHERE host_id IS NULL')));
 end;
 
+procedure TDbMigrationTests.V017_UpgradesChainStepsAndKeepsDefaults;
+var
+    Migrator: TDatabaseMigrator;
+begin
+    // Останавливаемся на V016 (без SCHEMA_MIGRATION_017): таблицы шагов
+    // в схеме v16 ещё без новых колонок
+    Migrator := TDatabaseMigrator.Create(FConn, ':memory:',
+        function(const ResourceName: string): string
+        begin
+            if ResourceName = 'SCHEMA_MIGRATION_017' then
+                raise EAbort.Create('Stop at V016');
+            Result := LoadMigrationSQL(ResourceName);
+        end);
+    try
+        Assert.WillRaise(procedure begin Migrator.Run end, EAbort);
+    finally
+        Migrator.Free;
+    end;
+    Assert.AreEqual(16, Integer(FConn.ExecSQLScalar('PRAGMA user_version')));
+
+    // Данные старой схемы: шаг без новых полей
+    FConn.ExecSQL('INSERT INTO users(id, name) VALUES (555, ''chain workspace'')');
+    FConn.ExecSQL('INSERT INTO snippets(id, user_id, content) VALUES (555, 555, ''echo hi'')');
+    FConn.ExecSQL('INSERT INTO snippet_chains(id, user_id, name) VALUES (77, 555, ''v16 chain'')');
+    FConn.ExecSQL('INSERT INTO snippet_chain_steps(chain_id, position, snippet_id, pause_ms) ' +
+        'VALUES (77, 0, 555, 100)');
+
+    Migrator := TDatabaseMigrator.Create(FConn, ':memory:', LoadMigrationSQL);
+    try
+        Migrator.Run;
+        // Остановились на V016: догоняет только V017
+        Assert.AreEqual(1, Migrator.AppliedCount);
+    finally
+        Migrator.Free;
+    end;
+
+    Assert.AreEqual(17, Integer(FConn.ExecSQLScalar('PRAGMA user_version')));
+
+    // Старый шаг читается с дефолтами: таймаут 0, окно '', coe 0, vars ''
+    Assert.AreEqual(4, Integer(FConn.ExecSQLScalar(
+        'SELECT COUNT(*) FROM pragma_table_info(''snippet_chain_steps'') ' +
+        'WHERE name IN (''timeout_ms'', ''target_window'', ''continue_on_error'', ''vars'')')));
+    Assert.AreEqual(0, Integer(FConn.ExecSQLScalar(
+        'SELECT timeout_ms FROM snippet_chain_steps WHERE chain_id = 77')));
+    Assert.AreEqual('', string(FConn.ExecSQLScalar(
+        'SELECT target_window FROM snippet_chain_steps WHERE chain_id = 77')));
+    Assert.AreEqual(0, Integer(FConn.ExecSQLScalar(
+        'SELECT continue_on_error FROM snippet_chain_steps WHERE chain_id = 77')));
+
+    // CHECK timeout_ms >= 0 действует на новых вставках
+    Assert.WillRaise(
+        procedure
+        begin
+            FConn.ExecSQL('INSERT INTO snippet_chain_steps(chain_id, position, snippet_id, timeout_ms) ' +
+                'VALUES (77, 1, 555, -5)');
+        end,
+        ESQLiteNativeException);
+end;
+
 procedure TDbMigrationTests.RunAudit_OneRowPerRun_StatsViaTrigger;
 var
     Audit: IRunAuditService;
     Start: TRunAuditStart;
     Finish: TRunAuditFinish;
+    Filter: TRunAuditFilter;
+    Runs: TArray<TRunAuditRecord>;
     RunID: Int64;
     LegacyRepo: TSnippetRepository;
 begin
@@ -380,6 +446,22 @@ begin
         'SELECT chain_id FROM snippet_runs WHERE chain_id = 7')));
     Assert.AreEqual(3, Integer(FConn.ExecSQLScalar(
         'SELECT chain_step FROM snippet_runs WHERE chain_id = 7')));
+
+    // Фильтр по цепочке/шагу (v17): используется контроллером цепочек
+    // для закрытия 'unknown'-строки таймаута как failed
+    Filter := Default(TRunAuditFilter);
+    Filter.ChainID := 7;
+    Filter.ChainStep := 3;
+    Runs := Audit.Query(Filter);
+    Assert.AreEqual<NativeInt>(1, Length(Runs));
+    Assert.AreEqual(RunID, Runs[0].ID);
+
+    // Строка 'unknown' закрывается как failed тем же FinishRun
+    Finish := Default(TRunAuditFinish);
+    Finish.Status := rsFailed;
+    Audit.FinishRun(Runs[0].ID, Finish);
+    Assert.AreEqual('failed', string(FConn.ExecSQLScalar(
+        'SELECT status FROM snippet_runs WHERE id = ' + IntToStr(RunID))));
 end;
 
 procedure TDbMigrationTests.MigratedSchema_MatchesBaselineObjects;

@@ -31,6 +31,15 @@ type
         lblPause: TLabel;
         edPause: TEdit;
         lblPauseHint: TLabel;
+        lblTimeout: TLabel;
+        edTimeout: TEdit;
+        lblTimeoutHint: TLabel;
+        lblTarget: TLabel;
+        edTarget: TEdit;
+        lblTargetHint: TLabel;
+        lblVars: TLabel;
+        memVars: TMemo;
+        lblVarsHint: TLabel;
         btnMoveUp: TButton;
         btnMoveDown: TButton;
         btnRemoveStep: TButton;
@@ -42,6 +51,7 @@ type
         btnOK: TButton;
         btnCancel: TButton;
         chkAutoEnter: TCheckBox;
+        chkContinueOnError: TCheckBox;
         procedure btnAddStepClick(Sender: TObject);
         procedure btnRemoveStepClick(Sender: TObject);
         procedure btnMoveUpClick(Sender: TObject);
@@ -52,6 +62,9 @@ type
         procedure lvLibrarySelectItem(Sender: TObject; Item: TListItem; Selected: Boolean);
         procedure lvLibraryDblClick(Sender: TObject);
         procedure edPauseExit(Sender: TObject);
+        procedure edTimeoutExit(Sender: TObject);
+        procedure edTargetExit(Sender: TObject);
+        procedure memVarsExit(Sender: TObject);
         procedure edSearchChange(Sender: TObject);
         procedure btnOKClick(Sender: TObject);
         procedure FormDestroy(Sender: TObject);
@@ -64,12 +77,19 @@ type
         FUsers: TArray<TUserDTO>;
         FColFitter: TListViewColumnFitter;
         FLibraryFitter: TListViewColumnFitter;
+        // Индекс шага, чей чекбокс continue-on-error сейчас показан
+        FLastSelectedStep: Integer;
         procedure LoadLibrary;
         procedure ApplySearchFilter;
         procedure RefreshStepsList;
         procedure ReselectStep(Index: Integer);
         function SelectedStepIndex: Integer;
         procedure ApplyPauseEdit;
+        procedure ApplyTimeoutEdit;
+        procedure ApplyTargetEdit;
+        procedure ApplyVarsEdit;
+        // Полные правки выбранного шага по контролам (применяются и при OK)
+        procedure ApplyStepEdits;
         procedure UpdateButtonsState;
         function UserNameByID(UserID: Integer): string;
         function ListViewHelpOffset(LV: TListView): Integer;
@@ -103,13 +123,21 @@ begin
     btnMoveDown.Caption := TUIStateLoader.GetMessage('Chains.Editor.MoveDown');
     lblPause.Caption := TUIStateLoader.GetMessage('Chains.Editor.PauseSec');
     lblPauseHint.Caption := TUIStateLoader.GetMessage('Chains.Editor.PauseHint');
+    lblTimeout.Caption := TUIStateLoader.GetMessage('Chains.Editor.TimeoutSec');
+    lblTimeoutHint.Caption := TUIStateLoader.GetMessage('Chains.Editor.TimeoutHint');
+    lblTarget.Caption := TUIStateLoader.GetMessage('Chains.Editor.TargetWindow');
+    lblTargetHint.Caption := TUIStateLoader.GetMessage('Chains.Editor.TargetWindowHint');
+    lblVars.Caption := TUIStateLoader.GetMessage('Chains.Editor.Vars');
+    lblVarsHint.Caption := TUIStateLoader.GetMessage('Chains.Editor.VarsHint');
     lblLibrary.Caption := TUIStateLoader.GetMessage('Chains.Editor.Library');
     edSearch.TextHint := TUIStateLoader.GetMessage('Chains.Editor.Search');
     lblLibraryHint.Caption := TUIStateLoader.GetMessage('Chains.Editor.LibraryHint');
     chkAutoEnter.Caption := TUIStateLoader.GetMessage('Chains.Editor.AutoEnter');
+    chkContinueOnError.Caption := TUIStateLoader.GetMessage('Chains.Editor.ContinueOnError');
     lvSteps.Columns[0].Caption := TUIStateLoader.GetMessage('Chains.Editor.ColStep');
     lvSteps.Columns[1].Caption := TUIStateLoader.GetMessage('Chains.Editor.ColSnippet');
     lvSteps.Columns[2].Caption := TUIStateLoader.GetMessage('Chains.Editor.ColPause');
+    lvSteps.Columns[3].Caption := TUIStateLoader.GetMessage('Chains.Editor.ColFlags');
     lvLibrary.Columns[0].Caption := TUIStateLoader.GetMessage('Chains.Editor.ColSnippet');
     lvLibrary.Columns[1].Caption := TUIStateLoader.GetMessage('Chains.Editor.ColWorkspace');
     btnOK.Caption := TUIStateLoader.GetMessage('Common.OK');
@@ -174,6 +202,13 @@ begin
 
     LoadLibrary;
     RefreshStepsList;
+    // Контролы шага пусты, пока шаг не выбран
+    FLastSelectedStep := -1;
+    edPause.Text := '';
+    edTimeout.Text := '';
+    edTarget.Text := '';
+    memVars.Clear;
+    chkContinueOnError.Checked := False;
 end;
 
 procedure TChainEditorForm.FormDestroy(Sender: TObject);
@@ -258,6 +293,7 @@ procedure TChainEditorForm.RefreshStepsList;
 var
     I: Integer;
     Item: TListItem;
+    Flags: string;
 begin
     lvSteps.Items.BeginUpdate;
     try
@@ -272,10 +308,25 @@ begin
             else
                 Item.SubItems.Add(FSteps[I].SnippetTitle);
             Item.SubItems.Add(IntToStr(FSteps[I].PauseMs div 1000));
+            // Колонка "Опции": компактные маркеры нестандартных свойств шага
+            Flags := '';
+            if FSteps[I].ContinueOnError then
+                Flags := Flags + 'C';
+            if FSteps[I].TimeoutMs > 0 then
+                Flags := Flags + 'T';
+            if Trim(FSteps[I].TargetWindow) <> '' then
+                Flags := Flags + 'W';
+            if Trim(FSteps[I].Vars) <> '' then
+                Flags := Flags + '$';
+            Item.SubItems.Add(Flags);
         end;
     finally
         lvSteps.Items.EndUpdate;
     end;
+    if lvSteps.Selected <> nil then
+        FLastSelectedStep := lvSteps.Selected.Index
+    else
+        FLastSelectedStep := -1;
     UpdateButtonsState;
 end;
 
@@ -367,9 +418,32 @@ begin
 end;
 
 procedure TChainEditorForm.lvStepsSelectItem(Sender: TObject; Item: TListItem; Selected: Boolean);
+var
+    PrevIndex: Integer;
+    Step: TChainStepDTO;
 begin
+    // Смена/снятие выделенного шага: правки чекбокса предыдущего фиксируем
+    // до чтения нового (у чекбокса нет OnExit; остальные поля применят свои OnExit)
+    PrevIndex := FLastSelectedStep;
+    FLastSelectedStep := -1;
     if Selected and Assigned(Item) then
+        FLastSelectedStep := Item.Index;
+    if (PrevIndex >= 0) and (PrevIndex < FSteps.Count) and
+        ((not Selected) or (Assigned(Item) and (Item.Index <> PrevIndex))) then
+    begin
+        Step := FSteps[PrevIndex];
+        Step.ContinueOnError := chkContinueOnError.Checked;
+        FSteps[PrevIndex] := Step;
+    end;
+
+    if Selected and Assigned(Item) then
+    begin
         edPause.Text := IntToStr(FSteps[Item.Index].PauseMs div 1000);
+        edTimeout.Text := IntToStr(FSteps[Item.Index].TimeoutMs div 1000);
+        edTarget.Text := FSteps[Item.Index].TargetWindow;
+        memVars.Text := FSteps[Item.Index].Vars;
+        chkContinueOnError.Checked := FSteps[Item.Index].ContinueOnError;
+    end;
     UpdateButtonsState;
 end;
 
@@ -433,9 +507,90 @@ begin
         lvSteps.Items[Index].SubItems[1] := IntToStr(Seconds);
 end;
 
+procedure TChainEditorForm.ApplyTimeoutEdit;
+var
+    Index: Integer;
+    Seconds: Integer;
+    Step: TChainStepDTO;
+begin
+    Index := SelectedStepIndex;
+    if Index < 0 then
+        Exit;
+
+    Seconds := StrToIntDef(Trim(edTimeout.Text), FSteps[Index].TimeoutMs div 1000);
+    Seconds := Min(Max(Seconds, 0), 600);
+
+    Step := FSteps[Index];
+    Step.TimeoutMs := Seconds * 1000;
+    FSteps[Index] := Step;
+    edTimeout.Text := IntToStr(Seconds);
+end;
+
+procedure TChainEditorForm.ApplyTargetEdit;
+var
+    Index: Integer;
+    Step: TChainStepDTO;
+begin
+    Index := SelectedStepIndex;
+    if Index < 0 then
+        Exit;
+
+    Step := FSteps[Index];
+    Step.TargetWindow := Trim(edTarget.Text);
+    FSteps[Index] := Step;
+end;
+
+procedure TChainEditorForm.ApplyVarsEdit;
+var
+    Index: Integer;
+    Step: TChainStepDTO;
+begin
+    Index := SelectedStepIndex;
+    if Index < 0 then
+        Exit;
+
+    Step := FSteps[Index];
+    Step.Vars := NormalizeChainVars(memVars.Text);
+    FSteps[Index] := Step;
+    // Показываем очищенный вариант (в т.ч. пустой после отбраковки)
+    memVars.Text := Step.Vars;
+end;
+
+procedure TChainEditorForm.ApplyStepEdits;
+var
+    Index: Integer;
+    Step: TChainStepDTO;
+begin
+    Index := SelectedStepIndex;
+    if Index < 0 then
+        Exit;
+    ApplyPauseEdit;
+    ApplyTimeoutEdit;
+    ApplyTargetEdit;
+    ApplyVarsEdit;
+    Step := FSteps[Index];
+    Step.ContinueOnError := chkContinueOnError.Checked;
+    FSteps[Index] := Step;
+end;
+
 procedure TChainEditorForm.edPauseExit(Sender: TObject);
 begin
     ApplyPauseEdit;
+end;
+
+procedure TChainEditorForm.edTimeoutExit(Sender: TObject);
+begin
+    ApplyTimeoutEdit;
+end;
+
+procedure TChainEditorForm.edTargetExit(Sender: TObject);
+begin
+    ApplyTargetEdit;
+end;
+
+procedure TChainEditorForm.memVarsExit(Sender: TObject);
+begin
+    ApplyVarsEdit;
 end;
 
 procedure TChainEditorForm.edSearchChange(Sender: TObject);
@@ -455,7 +610,7 @@ begin
         Exit;
     end;
 
-    ApplyPauseEdit;
+    ApplyStepEdits;
 
     IsNew := FChainID = 0;
     try

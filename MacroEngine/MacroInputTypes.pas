@@ -13,6 +13,11 @@ const
     DRY_RUN_WARN_UNKNOWN = 'unknown';
     DRY_RUN_WARN_INVALID = 'invalid';
 
+    // {CVAR:NAME}: имя переменной - только A-Z/0-9/_, до 64 символов
+    CHAIN_VAR_NAME_MAX = 64;
+
+function IsValidChainVarName(const AName: string): Boolean;
+
 type
     TMacroTokenKind = (tkText, tkSleep, tkEnter, tkInput, tkSendKey, tkValue, tkClearLine, tkKeyDelay, tkUnknown, tkLocal);
     TMacroInputType = (mitString, mitNumber, mitHex, mitFloat, mitPassword, mitDate, mitTime, mitDateTime, mitConfirm, mitSelect);
@@ -86,6 +91,9 @@ type
         // Печать идет в одном потоке, поэтому обычное поле без Interlocked
         KeyDelayMs: Integer;
         LocalOptions: TLocalOptions;
+        // Переменные цепочки (Chains 2.0): присваивания шага выполняются
+        // до печати, {CVAR:NAME} читает отсюда; для одиночного сниппета пуст
+        Variables: TArray<string>;
     end;
 
     ITextExecutor = interface
@@ -174,6 +182,22 @@ uses
     System.SyncObjs,
     System.Classes
     ;
+
+function IsValidChainVarName(const AName: string): Boolean;
+var
+    C: Char;
+begin
+    Result := (AName <> '') and (Length(AName) <= CHAIN_VAR_NAME_MAX);
+    if not Result then
+        Exit;
+    // Имя начинается с буквы или подчёркивания: "9BAD" и чисто цифровые
+    // имена отбрасываются ещё при сохранении шага
+    if not CharInSet(AName[1], ['A'..'Z', 'a'..'z', '_']) then
+        Exit(False);
+    for C in AName do
+        if not CharInSet(C, ['A'..'Z', 'a'..'z', '0'..'9', '_']) then
+            Exit(False);
+end;
 
 function MakeDefaultLocalOptions: TLocalOptions;
 begin

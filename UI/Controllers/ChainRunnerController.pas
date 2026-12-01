@@ -27,6 +27,12 @@ type
         RunnerUserID: Integer;
         TargetHWND: HWND;
         AutoEnter: Boolean); static;
+    // Окно шага: подстрока заголовка (без учёта регистра) или класс среди
+    // разрешённых окон; 0 - не найдено
+    class function FindStepTargetWindow(const APattern: string): HWND; static;
+    // Строка аудита таймаут-шага (status='unknown') закрывается как failed
+    class procedure MarkChainStepFailed(AppContext: IAppContext;
+        ChainID, ChainStep: Integer); static;
     public
         class function IsChainRunning: Boolean; static;
         class procedure RequestStop; static;
@@ -43,16 +49,21 @@ implementation
 uses
     ChainRunPanelUI,
     Common.Localization,
+    Core.Entities.RunAudit,
+    Core.Interfaces.Automation,
+    Core.Interfaces.Services,
+    MacroEngine,
     SnippetRunner,
     System.Classes,
-    System.Math
+    System.Math,
+    WindowMonitor
     ;
 
 const
     // Сколько мс шаг может не подавать признаков жизни (не пауза фокуса,
     // не остаток SLEEP, не огромный KEYDELAY), прежде чем он считается
-    // зависшим и его печать отменяется
-    STEP_STALL_TIMEOUT_MS = 20000;
+    // зависшим и его печать отменяется; шаг переопределяет поле TimeoutMs
+    DEFAULT_STEP_STALL_TIMEOUT_MS = 20000;
     // После CancelTyping даём потоку ограниченное время на выход
     STEP_STALL_KILL_WAIT_MS = 5000;
 
@@ -110,6 +121,9 @@ begin
 
     FRunning := True;
     try
+        // Целевое окно спрашиваем один раз: шаг без своего TargetWindow
+        // печатает сюда; шаг с TargetWindow выбирает окно по подстроке
+        // в момент своего старта
         with TSnippetRunner.Create(Chain.UserID, AppContext) do
         try
             if not PickTargetWindow(TargetHWND) then
@@ -198,12 +212,22 @@ var
     Snippet: TSnippetDTO;
     RunnerID: Integer;
     StopReason: string;
+    FailedSteps: Integer;
+    SkippedAfterFailure: Boolean;
+    StepFailed: Boolean;
     RemainingPause, PauseShownSec: Integer;
     SnapPaused, SnapSleepMs, SnapTyped, SnapTotal, SnapKeyDelay: Integer;
+    StepTimeout: Integer;
     LastTyped: Integer;
     LastChangedTick, StallDeadline: DWORD;
+    Engine: TMacroEngine;
+    ChainVars: TArray<string>;
+    StepVars: TArray<string>;
+    VarEntry: string;
+    StepTarget: string;
 begin
     Panel := TChainRunPanel.Create(nil);
+    Engine := TMacroEngine.Create;
     try
         Panel.Initialize(PanelCaption, SequenceName, Length(Steps));
         // NOACTIVATE: фокус остаётся у целевого окна, иначе первый шаг
@@ -214,15 +238,43 @@ begin
 
         FStopRequested := False;
         StopReason := '';
+        FailedSteps := 0;
+        SkippedAfterFailure := False;
+        ChainVars := nil;
         for I := 0 to High(Steps) do
         begin
             if Panel.StopRequested or FStopRequested then
                 Break;
 
+            // Ошибка предыдущего шага без continue-on-error уже остановила
+            // бы цепочку; сюда попадаем только после шага с continue-on-error
             Snippet := AppContext.SnippetService.GetSnippetByID(Steps[I].SnippetID);
             if Snippet.ID = 0 then
             begin
+                if Steps[I].ContinueOnError then
+                begin
+                    Inc(FailedSteps);
+                    SkippedAfterFailure := True;
+                    Continue;
+                end;
                 StopReason := TUIStateLoader.GetMessage('Chains.Run.ErrorMissingSnippet', [I + 1]);
+                Break;
+            end;
+
+            // Шаг со своим окном: подстрока заголовка или класс; не нашли -
+            // это ошибка шага (для continue-on-error - пропуск, иначе стоп)
+            StepTarget := Trim(Steps[I].TargetWindow);
+            if StepTarget <> '' then
+                TargetHWND := FindStepTargetWindow(StepTarget);
+            if (StepTarget <> '') and (TargetHWND = 0) then
+            begin
+                if Steps[I].ContinueOnError then
+                begin
+                    Inc(FailedSteps);
+                    SkippedAfterFailure := True;
+                    Continue;
+                end;
+                StopReason := TUIStateLoader.GetMessage('Chains.Run.ErrorStepWindow', [I + 1, StepTarget]);
                 Break;
             end;
 
@@ -244,12 +296,21 @@ begin
                 (not AppContext.WindowHelper.EndsTypingWithEnter(Snippet.Content)) then
                 Snippet.Content := Snippet.Content + #10;
 
+            // Переменные: присваивания шага резолвятся в момент старта шага
+            // ({DATETIME}, {ENV}, {CVAR} от предыдущих шагов) поверх уже
+            // накопленных; следующие шаги и сам текст сниппета через
+            // {CVAR:ИМЯ} видят обновлённые значения
+            StepVars := ResolveChainVars(Steps[I].Vars, ChainVars, Engine);
+            ChainVars := StepVars;
+
+            StepFailed := False;
             with TSnippetRunner.Create(RunnerID, AppContext) do
             try
                 ChainAuditID := Steps[I].ChainID;
                 ChainAuditStep := Steps[I].Position;
+                ChainVariables := StepVars;
                 if not ExecuteSnippetInWindow(Snippet, TargetHWND) then
-                    Break;
+                    StepFailed := True;
             finally
                 Free;
             end;
@@ -257,6 +318,10 @@ begin
             LastTyped := -1;
             LastChangedTick := GetTickCount;
             Panel.SetTypingStatus(0, 0, 0, 0);
+            // 0 = стандартный лимит, иначе настройка шага (мс)
+            StepTimeout := Max(0, Steps[I].TimeoutMs);
+            if StepTimeout = 0 then
+                StepTimeout := DEFAULT_STEP_STALL_TIMEOUT_MS;
             while AppContext.WindowHelper.IsTypingBusy and not (Panel.StopRequested or FStopRequested) do
             begin
                 Sleep(30);
@@ -272,14 +337,15 @@ begin
                     // Прогресс = растущий TypedChars; пауза фокуса, остаток
                     // SLEEP и KEYDELAY больше таймаута зависанием не считаются
                     if (SnapPaused = 0) and (SnapSleepMs <= 0) and
-                        (SnapKeyDelay < STEP_STALL_TIMEOUT_MS) and (SnapTyped <> LastTyped) then
+                        (SnapKeyDelay < StepTimeout) and (SnapTyped <> LastTyped) then
                     begin
                         LastTyped := SnapTyped;
                         LastChangedTick := GetTickCount;
                     end;
 
-                    if GetTickCount - LastChangedTick > STEP_STALL_TIMEOUT_MS then
+                    if GetTickCount - LastChangedTick > DWORD(StepTimeout) then
                     begin
+                        StepFailed := True;
                         StopReason := TUIStateLoader.GetMessage('Chains.Run.ErrorStalledStep', [I + 1]);
                         AppContext.WindowHelper.CancelTyping;
                         StallDeadline := GetTickCount + STEP_STALL_KILL_WAIT_MS;
@@ -303,8 +369,27 @@ begin
                 end;
             end;
 
-            if StopReason <> '' then
+            if StepFailed and (StopReason <> '') then
+            begin
+                // Таймаут шага: строка аудита останется 'unknown' (печать
+                // отменена до финального статуса) - помечаем как failed
+                // по chain_id/chain_step
+                MarkChainStepFailed(AppContext, Steps[I].ChainID, Steps[I].Position);
+            end;
+
+            if StepFailed and (StopReason <> '') and (not Steps[I].ContinueOnError) then
                 Break;
+
+            // Ошибка шага с continue-on-error (включая таймаут): цепочка
+            // продолжается, ошибка попадёт в итоговую сводку
+            if StepFailed then
+            begin
+                Inc(FailedSteps);
+                SkippedAfterFailure := True;
+                // StopReason - локальная диагностика таймаута; для
+                // continue-on-error это не стоп цепочки
+                StopReason := '';
+            end;
 
             if Panel.StopRequested or FStopRequested then
             begin
@@ -342,13 +427,65 @@ begin
             end;
         end;
 
+        // Сводка continue-on-error: часть шагов упала, цепочка дошла до конца
+        if (StopReason = '') and (FailedSteps > 0) then
+            StopReason := TUIStateLoader.GetMessage('Chains.Run.SummaryFailedSteps', [FailedSteps]);
+
     finally
+        Engine.Free;
         Panel.Free;
     end;
 
     // Диалог ошибки - после Panel.Free: панель TopMost и перекрыла бы его
     if StopReason <> '' then
         AppContext.MessagesHandler.ShowError(StopReason);
+end;
+
+// Подбор окна шага: подстрока заголовка (без учёта регистра) или класс.
+// Только разрешённые монитором окна: печать в чужое окно всё равно встала
+// бы на паузу
+class function TChainRunner.FindStepTargetWindow(const APattern: string): HWND;
+var
+    Windows: TArray<TWindowMonitorInfo>;
+    I: Integer;
+begin
+    Result := 0;
+    Windows := GWinMonitor.GetVisibleWindowsInfo;
+    for I := 0 to High(Windows) do
+    begin
+        // TryGetAllowedTarget принимает var Info: перечитывает класс/заголовок
+        if not GWinMonitor.TryGetAllowedTarget(Windows[I].HWND, Windows[I]) then
+            Continue;
+        if (Pos(APattern, Windows[I].WindowTitle) > 0) or SameText(APattern, Windows[I].WindowClass) then
+            Exit(Windows[I].HWND);
+    end;
+end;
+
+// Таймаут шага отменяет печать до финального статуса: строка аудита
+// остаётся 'unknown'. Ищем последнюю строку с этим chain_id/chain_step
+// и закрываем её как failed
+class procedure TChainRunner.MarkChainStepFailed(AppContext: IAppContext;
+    ChainID, ChainStep: Integer);
+var
+    Audit: IRunAuditService;
+    Filter: TRunAuditFilter;
+    Runs: TArray<TRunAuditRecord>;
+    Finish: TRunAuditFinish;
+begin
+    Audit := AppContext.RunAuditService;
+    if Audit = nil then
+        Exit;
+
+    Filter := Default(TRunAuditFilter);
+    Filter.ChainID := ChainID;
+    Filter.ChainStep := ChainStep;
+    Runs := Audit.Query(Filter);
+    if (Length(Runs) = 0) or (Runs[0].Status <> rsUnknown) then
+        Exit;
+
+    Finish := Default(TRunAuditFinish);
+    Finish.Status := rsFailed;
+    Audit.FinishRun(Runs[0].ID, Finish);
 end;
 
 end.

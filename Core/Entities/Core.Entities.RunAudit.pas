@@ -64,6 +64,8 @@ type
         ToEpoch: Int64; // 0 = без верхней границы
         Status: TRunStatus;
         HasStatus: Boolean;
+        ChainID: Integer; // 0 = все цепочки (в т.ч. вне цепочек)
+        ChainStep: Integer; // 0 = без фильтра по шагу
         Limit: Integer; // 0 = без ограничения
     end;
 
