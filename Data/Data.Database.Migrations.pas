@@ -27,7 +27,7 @@ const
     //   5) синхронизировать "PRAGMA user_version" в Database\Schema\000_schema_init.sql
     // Экспортирована в interface, потому что Tests.DbMigrations обращается к ней
     // напрямую через uses. Из implementation тесты не увидят эту константу.
-    APP_DB_VERSION = 15;
+    APP_DB_VERSION = 16;
 
     // Сколько последних резервных копий хранится рядом с файлом БД
     // Экспортирована для тестов (Tests.DbMigrations)
@@ -64,6 +64,8 @@ type
         function ColumnExists(const ATableName, AColumnName: string): Boolean;
         procedure EnsureSnippetColumn(const AColumnName, ADDL: string);
         procedure EnsureChainColumn(const AColumnName, ADDL: string);
+        procedure EnsureRunColumn(const AColumnName, ADDL: string);
+        procedure EnsureRunIndexes;
         procedure ApplyColumnGuards(AVersion: Integer);
         procedure ApplyStep(AVersion: Integer; const AResourceName: string);
     public
@@ -199,6 +201,8 @@ uses
     FireDAC.Comp.Script,
     FireDAC.Phys.SQLite,
     SnippetRepository,
+    Core.Entities.RunAudit,
+    RunAuditRepository,
     System.Classes,
     System.DateUtils,
     System.Generics.Collections,
@@ -230,7 +234,7 @@ const
     // Реестр применяемых миграций, по возрастанию версии.
     // v2..v6 в истории не выделялись отдельными шагами - их изменения
     // включены в базовый скрипт V001 (все шаги идемпотентны).
-    MIGRATIONS: array [0..9] of TMigrationStep = (
+    MIGRATIONS: array [0..10] of TMigrationStep = (
         (Version: 1;  ResourceName: 'SCHEMA_MIGRATION_001'),
         (Version: 7;  ResourceName: 'SCHEMA_MIGRATION_007'),
         (Version: 8;  ResourceName: 'SCHEMA_MIGRATION_008'),
@@ -240,7 +244,8 @@ const
         (Version: 12; ResourceName: 'SCHEMA_MIGRATION_012'),
         (Version: 13; ResourceName: 'SCHEMA_MIGRATION_013'),
         (Version: 14; ResourceName: 'SCHEMA_MIGRATION_014'),
-        (Version: 15; ResourceName: 'SCHEMA_MIGRATION_015')
+        (Version: 15; ResourceName: 'SCHEMA_MIGRATION_015'),
+        (Version: 16; ResourceName: 'SCHEMA_MIGRATION_016')
     );
 
 function LoadSQLResource(const ResourceName: string): string;
@@ -357,6 +362,22 @@ begin
         11: EnsureSnippetColumn('language', 'TEXT NOT NULL DEFAULT ''bash''');
         12: EnsureSnippetColumn('language_locked', 'INTEGER NOT NULL DEFAULT 0');
         14: EnsureChainColumn('auto_enter', 'INTEGER NOT NULL DEFAULT 0');
+        16:
+        begin
+            EnsureRunColumn('command_snapshot', 'TEXT NOT NULL DEFAULT ' + QuotedStr(''));
+            EnsureRunColumn('host_id', 'INTEGER REFERENCES hosts(id) ON DELETE SET NULL');
+            EnsureRunColumn('target_window_class', 'TEXT NOT NULL DEFAULT ' + QuotedStr(''));
+            EnsureRunColumn('target_window_title', 'TEXT NOT NULL DEFAULT ' + QuotedStr(''));
+            EnsureRunColumn('mode', 'TEXT NOT NULL DEFAULT ''real''');
+            EnsureRunColumn('status', 'TEXT NOT NULL DEFAULT ''typed''');
+            EnsureRunColumn('started_at', 'INTEGER NOT NULL DEFAULT 0');
+            EnsureRunColumn('duration_ms', 'INTEGER');
+            EnsureRunColumn('local_exit_code', 'INTEGER');
+            EnsureRunColumn('error', 'TEXT NOT NULL DEFAULT ' + QuotedStr(''));
+            EnsureRunColumn('chain_id', 'INTEGER NOT NULL DEFAULT 0');
+            EnsureRunColumn('chain_step', 'INTEGER NOT NULL DEFAULT 0');
+            EnsureRunIndexes;
+        end;
     end;
 end;
 
@@ -380,6 +401,29 @@ begin
     // SAST-триаж: аналогично EnsureSnippetColumn - литеральные аргументы
     // из ApplyColumnGuards (case 14), идентификатор DDL параметром не передаётся.
     FConnection.ExecSQL(Format('ALTER TABLE snippet_chains ADD COLUMN %s %s', [AColumnName, ADDL]));
+end;
+
+procedure TDatabaseMigrator.EnsureRunColumn(const AColumnName, ADDL: string);
+begin
+    if (not TableExists('snippet_runs')) or ColumnExists('snippet_runs', AColumnName) then
+        Exit;
+
+    // SAST-триаж: аналогично EnsureSnippetColumn - литеральные аргументы
+    // из ApplyColumnGuards (case 16), идентификатор DDL параметром не передаётся.
+    FConnection.ExecSQL(Format('ALTER TABLE snippet_runs ADD COLUMN %s %s', [AColumnName, ADDL]));
+end;
+
+procedure TDatabaseMigrator.EnsureRunIndexes;
+begin
+    if not TableExists('snippet_runs') then
+        Exit;
+
+    // Индексы создаются после колонок: в старых БД их ещё нет,
+    // поэтому в V016 SQL их быть не может.
+    FConnection.ExecSQL(
+        'CREATE INDEX IF NOT EXISTS ix_runs_status_time ON snippet_runs(status, run_at DESC)');
+    FConnection.ExecSQL(
+        'CREATE INDEX IF NOT EXISTS ix_runs_host_time ON snippet_runs(host_id, run_at DESC)');
 end;
 
 function TDatabaseMigrator.TableExists(const ATableName: string): Boolean;
@@ -1629,6 +1673,9 @@ begin
         var
             UserID: Integer;
         begin
+            if Params.ExportAudit and
+                (Integer(AConnection.ExecSQLScalar('PRAGMA user_version')) > APP_DB_VERSION) then
+                Exit(MIGRATE_EXIT_NEWER_SCHEMA);
             UserID := ResolveCliUserID(AConnection, Params.UserName);
             if UserID < 0 then
             begin
@@ -1813,6 +1860,103 @@ begin
                 end;
             finally
                 Root.Free;
+            end;
+            Result := MIGRATE_EXIT_OK;
+        end);
+end;
+
+function ExecuteExportAuditCommand(const Params: TCmdLineParams): Integer;
+begin
+    if (Params.AuditExportPath = '') or Params.InvalidAuditFilter or
+        ((Params.AuditTo > 0) and (Params.AuditFrom > Params.AuditTo)) or
+        ((Params.AuditStatus <> '') and not RunStatusIsKnown(Params.AuditStatus)) then
+    begin
+        ConsoleWrite('Invalid audit export path or filter.');
+        Exit(MIGRATE_EXIT_FAILED);
+    end;
+
+    Result := ExecuteDataCommand(Params,
+        function(AConnection: TFDConnection; AUserID: Integer): Integer
+        var
+            Filter: TRunAuditFilter;
+            Repo: TRunAuditRepository;
+            Runs: TArray<TRunAuditRecord>;
+            Run: TRunAuditRecord;
+            Root, Item: TJSONObject;
+            Items: TJSONArray;
+            Bytes: TBytes;
+            Handle: THandle;
+            Written: DWORD;
+        begin
+            if Integer(AConnection.ExecSQLScalar('PRAGMA user_version')) < 16 then
+            begin
+                ConsoleWrite('Audit export requires schema V016 or newer. Use -migrate first.');
+                Exit(MIGRATE_EXIT_FAILED);
+            end;
+
+            Filter := Default(TRunAuditFilter);
+            Filter.UserID := AUserID;
+            Filter.FromEpoch := Params.AuditFrom;
+            Filter.ToEpoch := Params.AuditTo;
+            Filter.HostName := Params.AuditHost;
+            Filter.HasStatus := Params.AuditStatus <> '';
+            Filter.Status := RunStatusFromText(Params.AuditStatus);
+            Repo := TRunAuditRepository.Create(AConnection);
+            try
+                Runs := Repo.Query(Filter);
+            finally
+                Repo.Free;
+            end;
+
+            Root := TJSONObject.Create;
+            try
+                Root.AddPair('format', 'ssk-audit-export');
+                Root.AddPair('version', TJSONNumber.Create(1));
+                Items := TJSONArray.Create;
+                Root.AddPair('runs', Items);
+                for Run in Runs do
+                begin
+                    Item := TJSONObject.Create;
+                    Items.AddElement(Item);
+                    Item.AddPair('id', TJSONNumber.Create(Run.ID));
+                    Item.AddPair('snippetId', TJSONNumber.Create(Run.SnippetID));
+                    Item.AddPair('snippetTitle', TJSONString.Create(Run.SnippetTitle));
+                    Item.AddPair('userId', TJSONNumber.Create(Run.UserID));
+                    Item.AddPair('userName', TJSONString.Create(Run.UserName));
+                    Item.AddPair('hostId', TJSONNumber.Create(Run.HostID));
+                    Item.AddPair('hostName', TJSONString.Create(Run.HostName));
+                    Item.AddPair('runAt', TJSONNumber.Create(Run.RunAt));
+                    Item.AddPair('startedAt', TJSONNumber.Create(Run.StartedAt));
+                    Item.AddPair('durationMs', TJSONNumber.Create(Run.DurationMs));
+                    Item.AddPair('mode', RunModeToText(Run.Mode));
+                    Item.AddPair('status', RunStatusToText(Run.Status));
+                    Item.AddPair('commandSnapshot', TJSONString.Create(Run.CommandSnapshot));
+                    Item.AddPair('targetWindowClass', TJSONString.Create(Run.TargetWindowClass));
+                    Item.AddPair('targetWindowTitle', TJSONString.Create(Run.TargetWindowTitle));
+                    Item.AddPair('error', TJSONString.Create(Run.Error));
+                    if Run.LocalExitCodeSet then
+                        Item.AddPair('localExitCode', TJSONNumber.Create(Run.LocalExitCode))
+                    else
+                        Item.AddPair('localExitCode', TJSONNull.Create);
+                    Item.AddPair('chainId', TJSONNumber.Create(Run.ChainID));
+                    Item.AddPair('chainStep', TJSONNumber.Create(Run.ChainStep));
+                end;
+                Bytes := TEncoding.UTF8.GetBytes(Root.ToJSON);
+            finally
+                Root.Free;
+            end;
+
+            Handle := CreateFile(PChar(ExpandFileName(Params.AuditExportPath)),
+                GENERIC_WRITE, 0, nil, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, 0);
+            if Handle = INVALID_HANDLE_VALUE then
+                RaiseLastOSError;
+            try
+                if not WriteFile(Handle, Bytes[0], Length(Bytes), Written, nil) then
+                    RaiseLastOSError;
+                if Written <> DWORD(Length(Bytes)) then
+                    raise EWriteError.Create('Incomplete audit export.');
+            finally
+                CloseHandle(Handle);
             end;
             Result := MIGRATE_EXIT_OK;
         end);
@@ -2021,6 +2165,8 @@ begin
         Exit(ExecuteHostsCommand(Params));
     if Params.SearchQuery <> '' then
         Exit(ExecuteSearchCommand(Params));
+    if Params.ExportAudit then
+        Exit(ExecuteExportAuditCommand(Params));
     if Params.ExportPath <> '' then
         Exit(ExecuteExportCommand(Params));
     if Params.NewDB <> '' then

@@ -44,9 +44,31 @@ type
         procedure RunDryRunJson_RedactsPasswordInputs;
         [Test]
         procedure RunDryRunJson_CollectsWarnings;
+        [Test]
+        procedure ExportAudit_ValidatesFiltersAndMissingDatabase;
     end;
 
 implementation
+
+procedure TConsoleCommandsTests.ExportAudit_ValidatesFiltersAndMissingDatabase;
+var
+    Params: TCmdLineParams;
+begin
+    Params := TCmdLineParams.ParseFrom(['-export-audit=audit.json',
+        '-from=100', '-to=200', '-host=test', '-status=blocked']);
+    Assert.IsTrue(Params.HasConsoleCommand);
+    Assert.AreEqual<Int64>(100, Params.AuditFrom);
+    Assert.AreEqual<Int64>(200, Params.AuditTo);
+    Assert.AreEqual('test', Params.AuditHost);
+    Assert.AreEqual('blocked', Params.AuditStatus);
+    Assert.AreEqual(4, ExecuteMaintenanceCommand(Params));
+    Assert.AreEqual(3, ExecuteMaintenanceCommand(TCmdLineParams.ParseFrom(
+        ['-export-audit=audit.json', '-from=invalid'])));
+    Assert.AreEqual(3, ExecuteMaintenanceCommand(TCmdLineParams.ParseFrom(
+        ['-export-audit=audit.json', '-status=invalid'])));
+    Assert.AreEqual(3, ExecuteMaintenanceCommand(TCmdLineParams.ParseFrom(
+        ['-export-audit=audit.json', '-from=200', '-to=100'])));
+end;
 
 function TConsoleCommandsTests.MakeCheck(const AName: string;
     AStatus: TDoctorStatus): TDoctorCheck;

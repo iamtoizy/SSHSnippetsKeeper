@@ -246,6 +246,8 @@ begin
 
             with TSnippetRunner.Create(RunnerID, AppContext) do
             try
+                ChainAuditID := Steps[I].ChainID;
+                ChainAuditStep := Steps[I].Position;
                 if not ExecuteSnippetInWindow(Snippet, TargetHWND) then
                     Break;
             finally

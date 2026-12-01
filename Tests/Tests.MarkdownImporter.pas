@@ -89,6 +89,7 @@ type
         function GetHistoryService: ISnippetHistoryService;
         function GetChainService: IChainService;
         function GetSavedQueryService: ISavedQueryService;
+        function GetRunAuditService: IRunAuditService;
         function GetDBConnection: TFDConnection;
     public
         constructor Create(AConn: TFDConnection; ADatabaseManager: IDatabaseManager);
@@ -422,6 +423,11 @@ begin
 end;
 
 function TTestAppContext.GetSavedQueryService: ISavedQueryService;
+begin
+    Result := nil;
+end;
+
+function TTestAppContext.GetRunAuditService: IRunAuditService;
 begin
     Result := nil;
 end;

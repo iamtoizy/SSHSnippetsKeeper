@@ -28,6 +28,11 @@ type
         List: Boolean;
         Hosts: Boolean;
         ExportPath: string;
+        ExportAudit: Boolean;
+        AuditExportPath: string;
+        AuditFrom, AuditTo: Int64;
+        AuditHost, AuditStatus: string;
+        InvalidAuditFilter: Boolean;
         UseFTS: Boolean;
         Limit: Integer; // 0 = без явного ограничения
         // Безопасный предпросмотр макроса: -run=<id> -dry-run.
@@ -115,7 +120,9 @@ begin
                     (Name = 'backup') or (Name = 'search') or (Name = 'export') or
                     (Name = 'limit') or (Name = 'run') or
                     (Name = 'check-deny') or (Name = 'checkdeny') or
-                    (Name = 'title') then
+                    (Name = 'title') or (Name = 'export-audit') or
+                    (Name = 'from') or (Name = 'to') or (Name = 'host') or
+                    (Name = 'status') then
                     if (I + 1 < Length(Args)) and (not IsSwitchToken(Args[I + 1].Trim)) then
                     begin
                         Inc(I);
@@ -160,6 +167,33 @@ begin
                 Result.Hosts := True
             else if Name = 'export' then
                 Result.ExportPath := Value
+            else if Name = 'export-audit' then
+            begin
+                Result.ExportAudit := True;
+                Result.AuditExportPath := Value;
+            end
+            else if Name = 'from' then
+            begin
+                if not TryStrToInt64(Value, Result.AuditFrom) or (Result.AuditFrom <= 0) then
+                    Result.InvalidAuditFilter := True;
+            end
+            else if Name = 'to' then
+            begin
+                if not TryStrToInt64(Value, Result.AuditTo) or (Result.AuditTo <= 0) then
+                    Result.InvalidAuditFilter := True;
+            end
+            else if Name = 'host' then
+            begin
+                Result.AuditHost := Value;
+                if Value = '' then
+                    Result.InvalidAuditFilter := True;
+            end
+            else if Name = 'status' then
+            begin
+                Result.AuditStatus := Value;
+                if Value = '' then
+                    Result.InvalidAuditFilter := True;
+            end
             else if Name = 'fts' then
                 Result.UseFTS := True
             else if Name = 'limit' then
@@ -186,7 +220,7 @@ function TCmdLineParams.HasConsoleCommand: Boolean;
 begin
     Result := Migrate or Backup or CheckDB or Version or Help or Doctor or
         List or Hosts or (NewDB <> '') or (SearchQuery <> '') or (ExportPath <> '') or
-        (RunSnippetID <> 0) or (CheckDenyFile <> '');
+        ExportAudit or (RunSnippetID <> 0) or (CheckDenyFile <> '');
 end;
 
 end.

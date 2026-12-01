@@ -13,12 +13,15 @@ uses
     Core.Interfaces.Passwords,
     Core.Interfaces.Services,
     Core.Interfaces.Settings,
+    Core.Entities.RunAudit,
     Core.Interfaces.Tools,
     Core.Interfaces.UI,
     EpochService,
     FireDAC.Comp.Client,
     HotkeyService,
     PasswordService,
+    RunAuditRepository,
+    RunAuditService,
     SavedQueryRepository,
     SavedQueryService,
     SecurityScanner,
@@ -55,6 +58,7 @@ type
         FHistoryService: ISnippetHistoryService;
         FChainService: IChainService;
         FSavedQueryService: ISavedQueryService;
+        FRunAuditService: IRunAuditService;
         FDBConnection: TFDConnection;
 
         function GetDatabaseManager: IDatabaseManager;
@@ -74,6 +78,7 @@ type
         function GetHistoryService: ISnippetHistoryService;
         function GetChainService: IChainService;
         function GetSavedQueryService: ISavedQueryService;
+        function GetRunAuditService: IRunAuditService;
         function GetDBConnection: TFDConnection;
     public
         // Основной конструктор (для UI-потока)
@@ -105,6 +110,7 @@ type
         property HistoryService: ISnippetHistoryService read GetHistoryService;
         property ChainService: IChainService read GetChainService;
         property SavedQueryService: ISavedQueryService read GetSavedQueryService;
+        property RunAuditService: IRunAuditService read GetRunAuditService;
         property DBConnection: TFDConnection read GetDBConnection;
 
         function CreateIsolatedSnippetService(out BackgroundConnection: TComponent): ISnippetService;
@@ -172,6 +178,10 @@ begin
     FSecurityScanMode := DesiredScanMode;
     FSecurityScanner := TSecurityScanner.Create(FSecurityScanMode);
 
+    // Аудит запусков создаем после сканера: он использует его для маскирования секретов
+    FRunAuditService := TRunAuditService.Create(TRunAuditRepository.Create(DBConnection),
+        FSecurityScanner);
+
     // Создаем сервис ИИ
     if Assigned(LocalAIFactory) then
         FLocalAIService := LocalAIFactory()
@@ -221,6 +231,8 @@ begin
 
     FChainService := TChainService.Create(TChainRepository.Create(DBConnection), FSnippetService);
     FSavedQueryService := TSavedQueryService.Create(TSavedQueryRepository.Create(DBConnection));
+    FRunAuditService := TRunAuditService.Create(TRunAuditRepository.Create(DBConnection),
+        BaseContext.SecurityScanner);
 
     FPasswordService := TPasswordService.Create;
     FEpochService := TEpochService.Create;
@@ -375,6 +387,11 @@ end;
 function TAppContext.GetSavedQueryService: ISavedQueryService;
 begin
     Result := FSavedQueryService;
+end;
+
+function TAppContext.GetRunAuditService: IRunAuditService;
+begin
+    Result := FRunAuditService;
 end;
 
 function TAppContext.GetDBConnection: TFDConnection;

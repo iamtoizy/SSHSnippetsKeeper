@@ -35,6 +35,7 @@ type
         function GetHistoryService: ISnippetHistoryService;
         function GetChainService: IChainService;
         function GetSavedQueryService: ISavedQueryService;
+        function GetRunAuditService: IRunAuditService;
         function GetDBConnection: TFDConnection;
 
         // Фабрика для фоновых потоков. Возвращает готовый сервис и ссылку на коннект для его очистки.
@@ -58,6 +59,7 @@ type
         property HistoryService: ISnippetHistoryService read GetHistoryService;
         property ChainService: IChainService read GetChainService;
         property SavedQueryService: ISavedQueryService read GetSavedQueryService;
+        property RunAuditService: IRunAuditService read GetRunAuditService;
         property DBConnection: TFDConnection read GetDBConnection;
     end;
 

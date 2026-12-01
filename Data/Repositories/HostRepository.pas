@@ -12,10 +12,15 @@ const
 function ParseHostMetadataCondition(const Condition: string; out FieldName, Value: string): Boolean;
 function AllowsSnippetTarget(Connection: TFDConnection; SnippetID, UserID: Integer;
     const Window: TWindowMonitorInfo; out Reason: string;
-    AmbiguousWindow: Boolean = False): Boolean;
+    AmbiguousWindow: Boolean; out MatchedHostID: Int64): Boolean; overload;
+function AllowsSnippetTarget(Connection: TFDConnection; SnippetID, UserID: Integer;
+    const Window: TWindowMonitorInfo; out Reason: string): Boolean; overload;
 function AllowsSnippetWindow(Connection: TFDConnection; SnippetID, UserID: Integer;
     const Window: TWindowMonitorInfo; const Windows: TArray<TWindowMonitorInfo>;
-    out Reason: string): Boolean;
+    out Reason: string; out MatchedHostID: Int64): Boolean; overload;
+function AllowsSnippetWindow(Connection: TFDConnection; SnippetID, UserID: Integer;
+    const Window: TWindowMonitorInfo; const Windows: TArray<TWindowMonitorInfo>;
+    out Reason: string): Boolean; overload;
 
 implementation
 
@@ -37,7 +42,7 @@ end;
 
 function AllowsSnippetTarget(Connection: TFDConnection; SnippetID, UserID: Integer;
     const Window: TWindowMonitorInfo; out Reason: string;
-    AmbiguousWindow: Boolean): Boolean;
+    AmbiguousWindow: Boolean; out MatchedHostID: Int64): Boolean;
 var
     Q: TFDQuery;
     HostID, Candidate: Int64;
@@ -142,6 +147,7 @@ var
 
 begin
     Reason := '';
+    MatchedHostID := 0;
     Q := TFDQuery.Create(nil);
     try
         Q.Connection := Connection;
@@ -198,6 +204,7 @@ begin
                 Exit(False);
             end;
         end;
+        MatchedHostID := HostID;
         if HasMetadata then
         begin
             Q.SQL.Text := 'SELECT g.name FROM host_group_links l JOIN host_groups g ON g.id = l.group_id ' +
@@ -282,7 +289,7 @@ end;
 
 function AllowsSnippetWindow(Connection: TFDConnection; SnippetID, UserID: Integer;
     const Window: TWindowMonitorInfo; const Windows: TArray<TWindowMonitorInfo>;
-    out Reason: string): Boolean;
+    out Reason: string; out MatchedHostID: Int64): Boolean;
 var
     Other: TWindowMonitorInfo;
     Ambiguous: Boolean;
@@ -295,7 +302,27 @@ begin
             Ambiguous := True;
             Break;
         end;
-    Result := AllowsSnippetTarget(Connection, SnippetID, UserID, Window, Reason, Ambiguous);
+    Result := AllowsSnippetTarget(Connection, SnippetID, UserID, Window, Reason,
+        Ambiguous, MatchedHostID);
+end;
+
+function AllowsSnippetTarget(Connection: TFDConnection; SnippetID, UserID: Integer;
+    const Window: TWindowMonitorInfo; out Reason: string): Boolean;
+var
+    IgnoredHostID: Int64;
+begin
+    Result := AllowsSnippetTarget(Connection, SnippetID, UserID, Window, Reason,
+        False, IgnoredHostID);
+end;
+
+function AllowsSnippetWindow(Connection: TFDConnection; SnippetID, UserID: Integer;
+    const Window: TWindowMonitorInfo; const Windows: TArray<TWindowMonitorInfo>;
+    out Reason: string): Boolean;
+var
+    IgnoredHostID: Int64;
+begin
+    Result := AllowsSnippetWindow(Connection, SnippetID, UserID, Window, Windows,
+        Reason, IgnoredHostID);
 end;
 
 end.

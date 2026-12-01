@@ -3,6 +3,7 @@
 interface
 
 uses
+    Core.Entities.RunAudit,
     Core.Interfaces.Settings,
     System.SysUtils
     ;
@@ -62,6 +63,10 @@ type
         OnRecordRun: TRecordRunCallback;
         OnFocusLost: TProc;
         OnTypingFinished: TProc;
+        OnRunOutcome: TProc<TRunStatus, Boolean, Integer>;
+        RunFailed: Boolean;
+        LocalExitCode: Integer;
+        LocalExitCodeSet: Boolean;
         Canceled: Integer;
         // Пауза печати: фокус ушёл из целевого окна, ждём возврата.
         // 32-битное поле под Interlocked, читается панелью Stop

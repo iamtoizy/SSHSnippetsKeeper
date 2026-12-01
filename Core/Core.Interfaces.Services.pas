@@ -5,6 +5,7 @@ interface
 uses
     Core.Entities.Category,
     Core.Entities.Chain,
+    Core.Entities.RunAudit,
     Core.Entities.SavedQuery,
     Core.Entities.Snippet,
     Core.Entities.Tag,
@@ -85,6 +86,16 @@ type
         procedure RestoreVersion(SnippetID, VersionID: Integer);
         procedure Prune(SnippetID: Integer);
         procedure SetSuppressed(Suppressed: Boolean);
+    end;
+
+    // Аудит запусков: всё, что нужно пережить падение приложения между
+    // стартом и финишем попытки. Redaction выполняется здесь, в репозиторий
+    // текст попадает уже очищенным.
+    IRunAuditService = interface
+        ['{6F3B9D24-1C58-4A7E-B0D9-5E82C41F7A63}']
+        function BeginRun(const Start: TRunAuditStart): Int64;
+        procedure FinishRun(RunID: Int64; const Finish: TRunAuditFinish);
+        function Query(const Filter: TRunAuditFilter): TArray<TRunAuditRecord>;
     end;
 
     IUserService = interface

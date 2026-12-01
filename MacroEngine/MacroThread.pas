@@ -3,6 +3,7 @@
 interface
 
 uses
+    Core.Entities.RunAudit,
     MacroInputTypes,
     System.Classes,
     System.SyncObjs,
@@ -89,6 +90,7 @@ begin
         FContext.OnRecordRun := nil;
         FContext.OnFocusLost := nil;
         FContext.OnTypingFinished := nil;
+        FContext.OnRunOutcome := nil;
     end;
 end;
 
@@ -165,6 +167,28 @@ begin
             end;
         end;
     finally
+        if Assigned(FContext) and Assigned(FContext.OnRunOutcome) and
+            ((Application = nil) or not Application.Terminated) then
+        begin
+            var Outcome := rsTyped;
+            if FContext.RunFailed then
+                Outcome := rsFailed
+            else if Terminated or FContext.UserCanceled or
+                (TInterlocked.Add(FCanceled, 0) <> 0) or
+                (TInterlocked.Add(FContext.Canceled, 0) <> 0) then
+                Outcome := rsCanceled
+            else if not CompletedSuccessfully then
+                Outcome := rsFailed
+            else if FContext.TypedChars = 0 then
+                Outcome := rsUnknown;
+            TThread.Synchronize(nil,
+                procedure
+                begin
+                    if Assigned(FContext.OnRunOutcome) then
+                        FContext.OnRunOutcome(Outcome, FContext.LocalExitCodeSet,
+                            FContext.LocalExitCode);
+                end);
+        end;
         if CompletedSuccessfully and not Terminated and Assigned(FContext) and
             (TInterlocked.Add(FContext.Canceled, 0) = 0) and (FContext.SnippetID > 0) and
             ((Application = nil) or not Application.Terminated) then

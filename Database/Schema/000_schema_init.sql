@@ -2,7 +2,7 @@
 -- (Data\Database.pas) и явные PRAGMA при /newdb (Data\Database.Migrations.pas).
 -- Здесь PRAGMA соединения не задаются: baseline применяется в транзакции,
 -- где synchronous/journal_mode менять нельзя, а foreign_keys - no-op.
-PRAGMA user_version = 15; -- Должно совпадать с APP_DB_VERSION в Data\Database.Migrations.pas
+PRAGMA user_version = 16; -- Должно совпадать с APP_DB_VERSION в Data\Database.Migrations.pas
 
 ---------------------------------------------------------
 -- 1. USERS (Рабочие пространства / Workspaces)
@@ -177,6 +177,21 @@ CREATE TABLE IF NOT EXISTS snippet_runs (
   snippet_id          INTEGER NOT NULL,
   run_at              INTEGER NOT NULL,
   executed_by_user_id INTEGER,
+  -- Аудит попытки: снимок команды после redaction, хост и целевое окно
+  command_snapshot    TEXT NOT NULL DEFAULT '',
+  host_id             INTEGER REFERENCES hosts(id) ON DELETE SET NULL,
+  target_window_class TEXT NOT NULL DEFAULT '',
+  target_window_title TEXT NOT NULL DEFAULT '',
+  -- real | dry-run
+  mode                TEXT NOT NULL DEFAULT 'real',
+  -- typed | failed | blocked | canceled | unknown
+  status              TEXT NOT NULL DEFAULT 'typed',
+  started_at          INTEGER NOT NULL DEFAULT 0,
+  duration_ms         INTEGER,
+  local_exit_code     INTEGER,
+  error               TEXT NOT NULL DEFAULT '',
+  chain_id            INTEGER NOT NULL DEFAULT 0,
+  chain_step          INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY (snippet_id)          REFERENCES snippets(id) ON DELETE CASCADE,
   FOREIGN KEY (executed_by_user_id) REFERENCES users(id)    ON DELETE SET NULL
 );
@@ -184,6 +199,8 @@ CREATE TABLE IF NOT EXISTS snippet_runs (
 CREATE INDEX IF NOT EXISTS ix_runs_snippet      ON snippet_runs(snippet_id);
 CREATE INDEX IF NOT EXISTS ix_runs_snippet_time ON snippet_runs(snippet_id, run_at DESC);
 CREATE INDEX IF NOT EXISTS ix_snippet_runs_time ON snippet_runs(run_at DESC);
+CREATE INDEX IF NOT EXISTS ix_runs_status_time  ON snippet_runs(status, run_at DESC);
+CREATE INDEX IF NOT EXISTS ix_runs_host_time    ON snippet_runs(host_id, run_at DESC);
 
 ---------------------------------------------------------
 -- 8. FAVORITES (Избранное: порядок для горячих слотов 1..0)

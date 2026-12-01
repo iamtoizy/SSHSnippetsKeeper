@@ -78,6 +78,10 @@ function CaptureLocalStdout(const Command: string; PowerShell: Boolean;
 function CaptureLocalStdout(const Command: string; PowerShell: Boolean;
     const IsCanceled: TFunc<Boolean>; out Output: string;
     const Options: TLocalOptions): Boolean; overload;
+function CaptureLocalStdout(const Command: string; PowerShell: Boolean;
+    const IsCanceled: TFunc<Boolean>; out Output: string;
+    const Options: TLocalOptions; out ExitCode: Integer;
+    out ExitCodeSet: Boolean): Boolean; overload;
 // Проверка и схлопывание JSON для LOCAL_MODE_JSON: на выходе одна строка
 function CompactJsonOutput(const Text: string): string;
 
@@ -725,14 +729,29 @@ end;
 
 function CaptureLocalStdout(const Command: string; PowerShell: Boolean;
     const IsCanceled: TFunc<Boolean>; out Output: string): Boolean;
+var
+    IgnoredCode: Integer;
+    IgnoredSet: Boolean;
 begin
     Result := CaptureLocalStdout(Command, PowerShell, IsCanceled, Output,
-        MakeDefaultLocalOptions);
+        MakeDefaultLocalOptions, IgnoredCode, IgnoredSet);
 end;
 
 function CaptureLocalStdout(const Command: string; PowerShell: Boolean;
     const IsCanceled: TFunc<Boolean>; out Output: string;
     const Options: TLocalOptions): Boolean;
+var
+    IgnoredCode: Integer;
+    IgnoredSet: Boolean;
+begin
+    Result := CaptureLocalStdout(Command, PowerShell, IsCanceled, Output,
+        Options, IgnoredCode, IgnoredSet);
+end;
+
+function CaptureLocalStdout(const Command: string; PowerShell: Boolean;
+    const IsCanceled: TFunc<Boolean>; out Output: string;
+    const Options: TLocalOptions; out ExitCode: Integer;
+    out ExitCodeSet: Boolean): Boolean;
 var
     TimeoutMs, MaxOutputBytes: Integer;
     CaptureStderr, JsonMode: Boolean;
@@ -745,7 +764,7 @@ var
     AttrSize: NativeUInt;
     AttrReady, InJob: Boolean;
     Dir: array[0..MAX_PATH] of Char;
-    Len, Available, BytesRead, ExitCode, CodePage, WaitResult: DWORD;
+    Len, Available, BytesRead, RawExitCode, CodePage, WaitResult: DWORD;
     Deadline: UInt64;
     Exe, Args, FullCommand: string;
     Bytes: TBytes;
@@ -754,6 +773,8 @@ var
 begin
     Output := '';
     Result := False;
+    ExitCode := 0;
+    ExitCodeSet := False;
     TimeoutMs := Options.TimeoutMs;
     if (TimeoutMs < MIN_LOCAL_TIMEOUT_MS) or (TimeoutMs > MAX_LOCAL_TIMEOUT_MS) then
         TimeoutMs := DEFAULT_LOCAL_TIMEOUT_MS;
@@ -891,9 +912,14 @@ begin
             if WaitResult <> WAIT_TIMEOUT then
                 RaiseLastOSError;
         end;
-        Win32Check(GetExitCodeProcess(Process.hProcess, ExitCode));
+        Win32Check(GetExitCodeProcess(Process.hProcess, RawExitCode));
+        if RawExitCode > $7FFFFFFF then
+            ExitCode := Integer(RawExitCode - $100000000)
+        else
+            ExitCode := Integer(RawExitCode);
+        ExitCodeSet := True;
         if ExitCode <> 0 then
-            raise Exception.CreateFmt('LOCAL: process exited with code %s.', [UIntToStr(ExitCode)]);
+            raise Exception.CreateFmt('LOCAL: process exited with code %s.', [UIntToStr(RawExitCode)]);
 
         Offset := 0;
         if (CodePage = CP_UTF8) and (Size >= 3) and

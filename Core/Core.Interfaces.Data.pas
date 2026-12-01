@@ -6,6 +6,7 @@ uses
     Common.QueryLanguage,
     Core.Entities.Category,
     Core.Entities.Chain,
+    Core.Entities.RunAudit,
     Core.Entities.SavedQuery,
     Core.Entities.Snippet,
     Core.Entities.Tag,
@@ -76,6 +77,16 @@ type
         function GetVersionCount(SnippetID: Integer): Integer;
         procedure DeleteOldest(SnippetID, KeepCount: Integer);
         procedure SetSuppressed(Suppressed: Boolean);
+    end;
+
+    // Журнал аудита запусков. BeginRun пишет строку в момент старта попытки,
+    // FinishRun обновляет её финальным статусом; оба шага независимы,
+    // чтобы падение приложения не теряло факт запуска.
+    IRunAuditRepository = interface
+        ['{E2A7C4B1-58D3-4F16-9B62-7C0D5A8E41F7}']
+        function BeginRun(const Start: TRunAuditStart): Int64;
+        procedure FinishRun(RunID: Int64; const Finish: TRunAuditFinish);
+        function Query(const Filter: TRunAuditFilter): TArray<TRunAuditRecord>;
     end;
 
     ICategoryRepository = interface

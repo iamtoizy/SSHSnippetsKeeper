@@ -66,7 +66,11 @@ var
     Executor: ITextExecutor;
     Output, Prompt: string;
     OnError: TProc<string>;
+    CapturedCode: Integer;
+    CapturedSet: Boolean;
 begin
+    CapturedCode := 0;
+    CapturedSet := False;
     if not Assigned(FContext) or FContext.DryRun or IsCanceled then
         Exit;
     if FSingleLine then
@@ -86,8 +90,13 @@ begin
             function: Boolean
             begin
                 Result := IsCanceled;
-            end, Output, FContext.LocalOptions) then
+            end, Output, FContext.LocalOptions, CapturedCode, CapturedSet) then
             Exit;
+        if CapturedSet then
+        begin
+            FContext.LocalExitCode := CapturedCode;
+            FContext.LocalExitCodeSet := True;
+        end;
         if Output.EndsWith(#13#10) then
             SetLength(Output, Length(Output) - 2)
         else if Output.EndsWith(#13) or Output.EndsWith(#10) then

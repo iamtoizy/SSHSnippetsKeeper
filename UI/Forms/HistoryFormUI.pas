@@ -40,6 +40,12 @@ type
         FSelectedVersionID: Integer;
         FRestoredVersion: TSnippetVersionDTO;
 
+        FAuditPanel: TPanel;
+        FAuditList: TListView;
+        FAuditHost: TEdit;
+        FAuditStatus: TComboBox;
+        procedure ToggleRuns(Sender: TObject);
+        procedure LoadRuns(Sender: TObject);
         procedure LoadVersions;
         procedure ShowVersionDiff(Index: Integer);
     public
@@ -55,6 +61,9 @@ implementation
 
 uses
     Common.Localization,
+    Core.Entities.RunAudit,
+    RunAuditRepository,
+    Core.Interfaces.Data,
     SynThemeAdapter,
     System.SysUtils,
     System.UITypes
@@ -93,6 +102,101 @@ begin
     inherited;
     TSynThemeAdapter.ApplyTheme(mDiff);
     LoadVersions;
+    var Button := TButton.Create(Self);
+    Button.Parent := pBottom;
+    Button.SetBounds(8, 6, 144, bClose.Height);
+    Button.Caption := TUIStateLoader.GetMessage('History.AuditRuns');
+    Button.OnClick := ToggleRuns;
+end;
+
+procedure THistoryForm.ToggleRuns(Sender: TObject);
+begin
+    if Assigned(FAuditPanel) then
+    begin
+        FAuditPanel.Visible := not FAuditPanel.Visible;
+        lvVersions.Visible := not FAuditPanel.Visible;
+        mDiff.Visible := lvVersions.Visible;
+        bRestore.Visible := lvVersions.Visible;
+        if FAuditPanel.Visible then
+            LoadRuns(nil);
+        Exit;
+    end;
+
+    FAuditPanel := TPanel.Create(Self);
+    FAuditPanel.Parent := Self;
+    FAuditPanel.Align := alClient;
+    FAuditPanel.BevelOuter := bvNone;
+    var Bar := TPanel.Create(Self);
+    Bar.Parent := FAuditPanel;
+    Bar.Align := alTop;
+    Bar.Height := bClose.Height + 12;
+    Bar.BevelOuter := bvNone;
+    FAuditHost := TEdit.Create(Self);
+    FAuditHost.Parent := Bar;
+    FAuditHost.SetBounds(8, 6, 220, bClose.Height);
+    FAuditHost.TextHint := TUIStateLoader.GetMessage('History.AuditHost');
+    FAuditStatus := TComboBox.Create(Self);
+    FAuditStatus.Parent := Bar;
+    FAuditStatus.SetBounds(236, 6, 144, bClose.Height);
+    FAuditStatus.Style := csDropDownList;
+    FAuditStatus.Items.Add(TUIStateLoader.GetMessage('History.AuditAllStatuses'));
+    for var Status := Low(TRunStatus) to High(TRunStatus) do
+        FAuditStatus.Items.Add(RunStatusToText(Status));
+    FAuditStatus.ItemIndex := 0;
+    var FilterButton := TButton.Create(Self);
+    FilterButton.Parent := Bar;
+    FilterButton.SetBounds(388, 6, 130, bClose.Height);
+    FilterButton.Caption := TUIStateLoader.GetMessage('History.AuditApply');
+    FilterButton.OnClick := LoadRuns;
+    FAuditList := TListView.Create(Self);
+    FAuditList.Parent := FAuditPanel;
+    FAuditList.Align := alClient;
+    FAuditList.ViewStyle := vsReport;
+    FAuditList.ReadOnly := True;
+    FAuditList.RowSelect := True;
+    for var Key in TArray<string>.Create('Date', 'Host', 'Mode', 'Status', 'Duration') do
+    begin
+        var Column := FAuditList.Columns.Add;
+        Column.Caption := TUIStateLoader.GetMessage('History.Audit' + Key);
+        Column.Width := 140;
+    end;
+    lvVersions.Visible := False;
+    mDiff.Visible := False;
+    bRestore.Visible := False;
+    LoadRuns(nil);
+end;
+
+procedure THistoryForm.LoadRuns(Sender: TObject);
+var
+    Filter: TRunAuditFilter;
+    Repo: IRunAuditRepository;
+    Runs: TArray<TRunAuditRecord>;
+begin
+    Filter := Default(TRunAuditFilter);
+    Filter.SnippetID := FSnippetID;
+    Filter.HostName := FAuditHost.Text;
+    Filter.HasStatus := FAuditStatus.ItemIndex > 0;
+    if Filter.HasStatus then
+        Filter.Status := TRunStatus(FAuditStatus.ItemIndex - 1);
+    Repo := TRunAuditRepository.Create(AppContext.DBConnection);
+    Runs := Repo.Query(Filter);
+    FAuditList.Items.BeginUpdate;
+    try
+        FAuditList.Items.Clear;
+        for var Run in Runs do
+        begin
+            var Row := FAuditList.Items.Add;
+            Row.Caption := FormatDateTime('dd.mm.yyyy hh:nn:ss',
+                AppContext.EpochService.UnixToLocal(Run.RunAt));
+            Row.SubItems.Add(Run.HostName);
+            Row.SubItems.Add(RunModeToText(Run.Mode));
+            Row.SubItems.Add(RunStatusToText(Run.Status));
+            if Run.DurationMs > 0 then
+                Row.SubItems.Add(IntToStr(Run.DurationMs));
+        end;
+    finally
+        FAuditList.Items.EndUpdate;
+    end;
 end;
 
 procedure THistoryForm.LoadVersions;

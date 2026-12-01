@@ -2125,7 +2125,17 @@
       "RestoreDone": "Версия восстановлена.",
       "RestoreError": "Ошибка восстановления: %s",
       "VersionNotFound": "Выбранная версия не найдена.",
-      "CurrentRow": "Текущая версия"
+      "CurrentRow": "Текущая версия",
+      "AuditRuns": "Запуски",
+      "AuditVersions": "Версии",
+      "AuditHost": "Фильтр: хост",
+      "AuditAllStatuses": "Все статусы",
+      "AuditApply": "Применить",
+      "AuditDate": "Дата",
+      "AuditHostCol": "Хост",
+      "AuditMode": "Режим",
+      "AuditStatus": "Статус",
+      "AuditDuration": "Длительность"
     },
     "Tag": {
       "NewPrompt": "Введи имя тега:",

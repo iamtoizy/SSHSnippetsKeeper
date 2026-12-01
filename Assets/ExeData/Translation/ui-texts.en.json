@@ -2125,7 +2125,17 @@
       "RestoreDone": "Version restored.",
       "RestoreError": "Restore error: %s",
       "VersionNotFound": "The selected version was not found.",
-      "CurrentRow": "Current version"
+      "CurrentRow": "Current version",
+      "AuditRuns": "Runs",
+      "AuditVersions": "Versions",
+      "AuditHost": "Filter: host",
+      "AuditAllStatuses": "All statuses",
+      "AuditApply": "Apply",
+      "AuditDate": "Date",
+      "AuditHostCol": "Host",
+      "AuditMode": "Mode",
+      "AuditStatus": "Status",
+      "AuditDuration": "Duration"
     },
     "Tag": {
       "NewPrompt": "Enter tag name:",

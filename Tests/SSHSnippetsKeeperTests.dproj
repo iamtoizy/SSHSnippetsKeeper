@@ -53,6 +53,9 @@
         <DelphiCompile Include="$(MainSource)">
             <MainSource>True</MainSource>
         </DelphiCompile>
+        <DCCReference Include="..\Core\Entities\Core.Entities.RunAudit.pas"/>
+        <DCCReference Include="..\Data\Repositories\RunAuditRepository.pas"/>
+        <DCCReference Include="..\Core\Services\RunAuditService.pas"/>
         <RcCompile Include="..\Common\LocalizationMaster.rc">
             <Form>LocalizationMaster.res</Form>
         </RcCompile>

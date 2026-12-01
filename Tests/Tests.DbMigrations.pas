@@ -33,6 +33,12 @@ type
         procedure V014_UpgradesToHostInventory;
 
         [Test]
+        procedure V015_UpgradesAndPreservesRunHistory;
+
+        [Test]
+        procedure RunAudit_OneRowPerRun_StatsViaTrigger;
+
+        [Test]
         procedure MigratedSchema_MatchesBaselineObjects;
 
         [Test]
@@ -63,7 +69,13 @@ type
 implementation
 
 uses
+    Core.Entities.RunAudit,
+    Core.Interfaces.Services,
     Data.Database.Security,
+    RunAuditRepository,
+    RunAuditService,
+    SecurityScanner,
+    SnippetRepository,
     FireDAC.Comp.DataSet,
     FireDAC.Comp.Script,
     FireDAC.ConsoleUI.Wait,
@@ -219,7 +231,7 @@ begin
     Migrator := TDatabaseMigrator.Create(FConn, ':memory:', LoadMigrationSQL);
     try
         Migrator.Run;
-        Assert.AreEqual(15, Integer(FConn.ExecSQLScalar('PRAGMA user_version')));
+        Assert.AreEqual(Integer(APP_DB_VERSION), Integer(FConn.ExecSQLScalar('PRAGMA user_version')));
         Assert.AreEqual('old snippet', string(FConn.ExecSQLScalar(
             'SELECT content FROM snippets WHERE id = 555')));
         FConn.ExecSQL('INSERT INTO hosts(id, user_id, name, hostname) VALUES(10, 555, ''test'', ''test.invalid'')');
@@ -230,6 +242,144 @@ begin
     finally
         Migrator.Free;
     end;
+end;
+
+procedure TDbMigrationTests.V015_UpgradesAndPreservesRunHistory;
+var
+    Migrator: TDatabaseMigrator;
+    Audit: IRunAuditService;
+    Start: TRunAuditStart;
+    Finish: TRunAuditFinish;
+    Filter: TRunAuditFilter;
+    Runs: TArray<TRunAuditRecord>;
+    RunID: Int64;
+begin
+    Migrator := TDatabaseMigrator.Create(FConn, ':memory:',
+        function(const ResourceName: string): string
+        begin
+            if ResourceName = 'SCHEMA_MIGRATION_016' then
+                raise EAbort.Create('Stop at V015');
+            Result := LoadMigrationSQL(ResourceName);
+        end);
+    try
+        Assert.WillRaise(procedure begin Migrator.Run end, EAbort);
+    finally
+        Migrator.Free;
+    end;
+    Assert.AreEqual(15, Integer(FConn.ExecSQLScalar('PRAGMA user_version')));
+    FConn.ExecSQL('INSERT INTO users(id, name) VALUES (555, ''audit workspace'')');
+    FConn.ExecSQL('INSERT INTO snippets(id, user_id, content) VALUES (555, 555, ''echo test'')');
+    FConn.ExecSQL('INSERT INTO snippet_runs(snippet_id, run_at, executed_by_user_id) ' +
+        'VALUES (555, 100, 555)');
+    FConn.ExecSQL('INSERT INTO hosts(id, user_id, name, hostname) ' +
+        'VALUES (10, 555, ''test'', ''test.invalid'')');
+    Migrator := TDatabaseMigrator.Create(FConn, ':memory:', LoadMigrationSQL);
+    try
+        Migrator.Run;
+        Assert.AreEqual(1, Migrator.AppliedCount);
+    finally
+        Migrator.Free;
+    end;
+    Assert.AreEqual(16, Integer(FConn.ExecSQLScalar('PRAGMA user_version')));
+    Assert.AreEqual('typed', string(FConn.ExecSQLScalar('SELECT status FROM snippet_runs')));
+
+    Audit := TRunAuditService.Create(TRunAuditRepository.Create(FConn),
+        TSecurityScanner.Create(scanStrict));
+    Start := Default(TRunAuditStart);
+    Start.SnippetID := 555;
+    Start.UserID := 555;
+    Start.HostID := 10;
+    Start.StartedAt := 200;
+    Start.CommandSnapshot := 'echo password=AuditSecret123';
+    Start.TargetWindowTitle := 'Terminal password=AuditSecret123';
+    RunID := Audit.BeginRun(Start);
+    Finish := Default(TRunAuditFinish);
+    Finish.Status := rsBlocked;
+    Finish.DurationMs := 12;
+    Finish.Error := 'raw error: AuditSecret123';
+    Audit.FinishRun(RunID, Finish);
+
+    Filter := Default(TRunAuditFilter);
+    Filter.UserID := 555;
+    Filter.HostName := 'TEST';
+    Filter.FromEpoch := 200;
+    Filter.ToEpoch := 200;
+    Filter.HasStatus := True;
+    Filter.Status := rsBlocked;
+    Runs := Audit.Query(Filter);
+    Assert.AreEqual<NativeInt>(1, Length(Runs));
+    Assert.AreEqual(RunID, Runs[0].ID);
+    Assert.IsFalse(Runs[0].CommandSnapshot.Contains('AuditSecret123'));
+    Assert.IsFalse(Runs[0].TargetWindowTitle.Contains('AuditSecret123'));
+    Assert.AreEqual(12, Runs[0].DurationMs);
+    Assert.AreEqual('blocked', Runs[0].Error);
+    Assert.IsFalse(Runs[0].LocalExitCodeSet);
+    Filter.ToEpoch := 199;
+    Assert.AreEqual<NativeInt>(0, Length(Audit.Query(Filter)));
+    FConn.ExecSQL('DELETE FROM hosts WHERE id = 10');
+    Assert.AreEqual(2, Integer(FConn.ExecSQLScalar(
+        'SELECT COUNT(*) FROM snippet_runs WHERE host_id IS NULL')));
+end;
+
+procedure TDbMigrationTests.RunAudit_OneRowPerRun_StatsViaTrigger;
+var
+    Audit: IRunAuditService;
+    Start: TRunAuditStart;
+    Finish: TRunAuditFinish;
+    RunID: Int64;
+    LegacyRepo: TSnippetRepository;
+begin
+    ApplyBaselineScript;
+    FConn.ExecSQL('INSERT INTO snippets(id, user_id, content) VALUES (9001, 1, ''echo one'')');
+
+    Audit := TRunAuditService.Create(TRunAuditRepository.Create(FConn),
+        TSecurityScanner.Create(scanStrict));
+
+    // Путь GUI: BeginRun + FinishRun без легаси-вставки - ровно одна строка
+    Start := Default(TRunAuditStart);
+    Start.SnippetID := 9001;
+    Start.UserID := 1;
+    Start.CommandSnapshot := 'echo one';
+    Start.ChainID := 7;
+    Start.ChainStep := 3;
+    RunID := Audit.BeginRun(Start);
+    Finish := Default(TRunAuditFinish);
+    Finish.Status := rsTyped;
+    Finish.DurationMs := 250;
+    Audit.FinishRun(RunID, Finish);
+
+    Assert.AreEqual(1, Integer(FConn.ExecSQLScalar(
+        'SELECT COUNT(*) FROM snippet_runs WHERE snippet_id = 9001')));
+    Assert.AreEqual('typed', string(FConn.ExecSQLScalar(
+        'SELECT status FROM snippet_runs WHERE snippet_id = 9001')));
+    Assert.AreEqual(250, Integer(FConn.ExecSQLScalar(
+        'SELECT duration_ms FROM snippet_runs WHERE snippet_id = 9001')));
+
+    // Статистику ведёт только триггер: одна вставка = exec_count 1
+    Assert.AreEqual(1, Integer(FConn.ExecSQLScalar(
+        'SELECT exec_count FROM snippet_stats WHERE snippet_id = 9001')));
+
+    // Легаси-путь (фолбэк без аудита) по-прежнему работает и остаётся
+    // совместимым с TRecordRunCallback
+    LegacyRepo := TSnippetRepository.Create(FConn);
+    try
+        LegacyRepo.RecordRun(9001, 1);
+    finally
+        LegacyRepo.Free;
+    end;
+
+    // Теперь две строки, но каждая дала +1: статистика не удвоилась
+    // относительно числа запусков (1 запуск через аудит + 1 легаси)
+    Assert.AreEqual(2, Integer(FConn.ExecSQLScalar(
+        'SELECT COUNT(*) FROM snippet_runs WHERE snippet_id = 9001')));
+    Assert.AreEqual(2, Integer(FConn.ExecSQLScalar(
+        'SELECT exec_count FROM snippet_stats WHERE snippet_id = 9001')));
+
+    // Контекст цепочки сохранён в строке аудита
+    Assert.AreEqual(7, Integer(FConn.ExecSQLScalar(
+        'SELECT chain_id FROM snippet_runs WHERE chain_id = 7')));
+    Assert.AreEqual(3, Integer(FConn.ExecSQLScalar(
+        'SELECT chain_step FROM snippet_runs WHERE chain_id = 7')));
 end;
 
 procedure TDbMigrationTests.MigratedSchema_MatchesBaselineObjects;
@@ -294,7 +444,7 @@ begin
             begin
                 Migrator.Run;
             end,
-            ESchemaVersionError);
+            Data.Database.Migrations.ESchemaVersionError);
     finally
         Migrator.Free;
     end;

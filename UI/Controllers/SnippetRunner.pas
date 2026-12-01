@@ -4,6 +4,7 @@ interface
 
 uses
     Core.Entities.Snippet,
+    Core.Entities.RunAudit,
     Core.Interfaces.App,
     Core.Interfaces.Automation,
     Core.Interfaces.Services,
@@ -19,16 +20,11 @@ type
     private
         FUserID: Integer;
         FAppContext: IAppContext;
-        function SelectTargetWindow(out TargetWindow: TWindowMonitorInfo): Boolean;
-        function BuildMacroContext(SnippetID: Integer; TargetHWND: HWND): TMacroContext;
-        function ValidateBeforeType(const Snippet: TSnippetDTO;
-            AAskGuard: Boolean): Boolean;
-        function TypeIntoWindow(const Snippet: TSnippetDTO; TargetHWND: HWND): Boolean;
-        function DoExecuteInWindow(const Snippet: TSnippetDTO; TargetHWND: HWND): Boolean;
-        function IsTypingBlocked: Boolean;
-        // DEBUG-страж контракта IsExecuting; в RELEASE вырождается в NOP
-        class procedure CheckUIThread; static;
     public
+        // Контекст цепочки для аудита (0 = вне цепочки); задают перед
+        // ExecuteSnippetInWindow: строки аудита шага получают chain_id/chain_step
+        ChainAuditID: Integer;
+        ChainAuditStep: Integer;
         // Глобальный флаг «идёт интерактивная прелюдия макроса» (диалоги,
         // валидация, выбор окна). class var - чтобы сигнал был виден всем
         // читателям: WM_ACTIVATEAPP в MainForm, цепочкам, диагностике
@@ -48,6 +44,16 @@ type
         function ExecuteSnippetInWindow(const Snippet: TSnippetDTO; TargetHWND: HWND): Boolean;
         // Предпросмотр без выбора окна и без печати
         procedure DryRunSnippet(const Snippet: TSnippetDTO);
+    private
+        function SelectTargetWindow(out TargetWindow: TWindowMonitorInfo): Boolean;
+        function BuildMacroContext(SnippetID: Integer; TargetHWND: HWND; RunID: Int64): TMacroContext;
+        function ValidateBeforeType(const Snippet: TSnippetDTO;
+            AAskGuard: Boolean): Boolean;
+        function TypeIntoWindow(const Snippet: TSnippetDTO; TargetHWND: HWND): Boolean;
+        function DoExecuteInWindow(const Snippet: TSnippetDTO; TargetHWND: HWND): Boolean;
+        function IsTypingBlocked: Boolean;
+        // DEBUG-страж контракта IsExecuting; в RELEASE вырождается в NOP
+        class procedure CheckUIThread; static;
     end;
 
 implementation
@@ -58,6 +64,7 @@ uses
     Common.Localization,
     DryRunFormUI,
     HostRepository,
+    RunAuditService,
     InputFormUI,
     MacroStopPanelUI,
     ParamsFormUI,
@@ -74,8 +81,11 @@ const
 
 constructor TSnippetRunner.Create(UserID: Integer; AppContext: IAppContext);
 begin
+    inherited Create;
     FUserID := UserID;
     FAppContext := AppContext;
+    ChainAuditID := 0;
+    ChainAuditStep := 0;
 end;
 
 class procedure TSnippetRunner.CheckUIThread;
@@ -119,12 +129,15 @@ begin
     end;
 end;
 
-function TSnippetRunner.BuildMacroContext(SnippetID: Integer; TargetHWND: HWND): TMacroContext;
+function TSnippetRunner.BuildMacroContext(SnippetID: Integer; TargetHWND: HWND;
+    RunID: Int64): TMacroContext;
 var
     Context: TMacroContext;
     AppContext: IAppContext;
     SnippetService: ISnippetService;
     RunRecorded: TProc<Integer>;
+    Audit: IRunAuditService;
+    StartTick: DWORD;
 begin
     Context := TMacroContext.Create;
     // Коллбэки ниже живут дольше этого объекта: TMacroThread выполняет макрос
@@ -135,6 +148,8 @@ begin
     AppContext := FAppContext;
     SnippetService := FAppContext.SnippetService;
     RunRecorded := OnRunRecorded;
+    StartTick := GetTickCount;
+    Audit := FAppContext.RunAuditService;
     Context.Executor := FAppContext.WindowHelper;
     Context.UserCanceled := False;
     Context.SnippetID := SnippetID;
@@ -142,12 +157,40 @@ begin
     Context.LocalOptions.TimeoutMs := AppContext.SettingsManager.Data.Local.TimeoutMs;
     Context.LocalOptions.MaxOutputBytes := AppContext.SettingsManager.Data.Local.MaxOutputBytes;
     Context.LocalOptions.Mode := AppContext.SettingsManager.Data.Local.Mode;
-    Context.OnRecordRun :=
-        procedure(SnippetID, AUserID: Integer)
+    if RunID > 0 then
+        // Запись уже создана BeginRun: статистику ведёт триггер trg_runs_ai,
+        // легаси-вставка дублировала бы строку и удваивала exec_count.
+        // OnRecordRun остаётся только для обновления строки списка
+        Context.OnRecordRun :=
+            procedure(SnippetID, AUserID: Integer)
+            begin
+                if Assigned(RunRecorded) then
+                    RunRecorded(SnippetID);
+            end
+    else
+        // Фолбэк без аудита (нет сервиса/БД старше V016): сохраняем
+        // прежнее поведение легаси-вставки
+        Context.OnRecordRun :=
+            procedure(SnippetID, AUserID: Integer)
+            begin
+                SnippetService.RecordRun(SnippetID, AUserID);
+                if Assigned(RunRecorded) then
+                    RunRecorded(SnippetID);
+            end;
+    Context.OnRunOutcome :=
+        procedure(AStatus: TRunStatus; AExitCodeSet: Boolean; AExitCode: Integer)
+        var
+            Finish: TRunAuditFinish;
         begin
-            SnippetService.RecordRun(SnippetID, AUserID);
-            if Assigned(RunRecorded) then
-                RunRecorded(SnippetID);
+            Finish := Default(TRunAuditFinish);
+            Finish.Status := AStatus;
+            Finish.DurationMs := GetTickCount - StartTick;
+            if AExitCodeSet then
+            begin
+                Finish.LocalExitCodeSet := True;
+                Finish.LocalExitCode := AExitCode;
+            end;
+            Audit.FinishRun(RunID, Finish);
         end;
 
     // Коллбэк для ввода
@@ -295,6 +338,10 @@ var
     WindowHelper: IWindowHelper;
     TargetInfo: TWindowMonitorInfo;
     Reason: string;
+    MatchedHostID: Int64;
+    Start: TRunAuditStart;
+    RunID: Int64;
+    StartTick: DWORD;
 begin
     Result := False;
     if not Assigned(GWinMonitor) or not GWinMonitor.TryGetAllowedTarget(TargetHWND, TargetInfo) then
@@ -304,7 +351,7 @@ begin
     end;
     try
         if not AllowsSnippetWindow(FAppContext.DBConnection, Snippet.ID, Snippet.UserID,
-            TargetInfo, GWinMonitor.GetVisibleWindowsInfo, Reason) then
+            TargetInfo, GWinMonitor.GetVisibleWindowsInfo, Reason, MatchedHostID) then
         begin
             FAppContext.MessagesHandler.ShowInfo(TUIStateLoader.GetMessage(Reason));
             Exit;
@@ -323,7 +370,19 @@ begin
     Panel := nil;
     WindowHelper := FAppContext.WindowHelper;
     try
-        Context := BuildMacroContext(Snippet.ID, TargetHWND);
+        Start := Default(TRunAuditStart);
+        Start.SnippetID := Snippet.ID;
+        Start.UserID := FUserID;
+        Start.HostID := MatchedHostID;
+        Start.TargetWindowClass := TargetInfo.WindowClass;
+        Start.TargetWindowTitle := TargetInfo.WindowTitle;
+        Start.CommandSnapshot := Snippet.Content;
+        Start.Mode := rmReal;
+        Start.ChainID := ChainAuditID;
+        Start.ChainStep := ChainAuditStep;
+        RunID := FAppContext.RunAuditService.BeginRun(Start);
+        StartTick := GetTickCount;
+        Context := BuildMacroContext(Snippet.ID, TargetHWND, RunID);
         SetForegroundWindow(TargetHWND);
         var TickEnd := GetTickCount + 100;
         while (GetForegroundWindow <> TargetHWND) and (GetTickCount < TickEnd) do
@@ -378,6 +437,7 @@ begin
             end;
         except
             FreeAndNil(Panel);
+            Context.RunFailed := True;
             raise;
         end;
     finally
