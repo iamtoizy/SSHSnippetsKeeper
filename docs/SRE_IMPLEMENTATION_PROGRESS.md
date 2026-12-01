@@ -9,7 +9,7 @@
 
 - Проект: Delphi/VCL, ветка `main`.
 - Текущая ветка: `main`; `origin/main` указывает на `f4d4924`. Все коммиты после `f4d4924` локальные, пуша не было.
-- Закоммичено: п. 1 `b719b77`, п. 2 `38f2279`, JSON Security Report `f0af32e`, хосты и target rules `f704585` + `92e2cac`, снимок прогресса `6fc4e10`. П. 3 «Deny-политики как код» закоммичен отдельным локальным коммитом (см. журнал).
+- Закоммичено: п. 1 `b719b77`, п. 2 `38f2279`, JSON Security Report `f0af32e`, хосты и target rules `f704585` + `92e2cac`, снимок прогресса `6fc4e10`, п. 3 `cdf6b68`.
 - Untracked-пути, которые **не трогать**: `.kilo/`, `.rufp/`, `Assets/ExeData/snippets-db-key-2026-11-22_16-16-13.json`.
 - Актуальный baseline: сборка приложения и тестов Debug/Win64 успешна, DUnitX **800/800**, падений и ошибок нет. Сгенерированные `.res` возвращены через `git checkout --`.
 - Текущая версия схемы БД: `APP_DB_VERSION = 15`, `PRAGMA user_version = 15`, миграция `V015__hosts_inventory.sql` / `SCHEMA_MIGRATION_015`.
@@ -464,3 +464,4 @@ chain_step INTEGER
 - 2026-11-30, редактор целевых окон: создан локальный коммит `92e2cac feat: complete host target policy editor and preview`, без пуша. HEAD после коммита - `92e2cac`; `origin/main` по-прежнему `f4d4924`.
 - 2026-12-01, снимок прогресса приведён к фактическому состоянию: п. 1-2 и базовый п. 4 закоммичены, п. 3 не начат. Сгенерированные `.res` возвращены через `git checkout --`; код не менялся, тесты не перезапускались.
 - 2026-12-01, п. 3 плана (deny-политики как код): добавлены `Core/Services/DenyPolicyService.pas`, `Common/Common.TitlePattern.pas`, CLI `-check-deny`/`-title` и Import/Export в `WindowDenyBuilderUI`. Тесты: `Tests/Tests.DenyPolicyService.pas` (+17), `Tests/Tests.TitlePattern.pas` (+7), `Tests/Tests.CmdLine.pas` (+3). Сборки приложения и тестов Debug/Win64 успешны, DUnitX **800/800**, без падений и ошибок. Вручную проверены `-check-deny`: `blocked=true` и `blocked=false` с exit `0`, битый regex с exit `3`, отсутствующий файл с exit `4`; JSON-контракт `ssk-deny-check` корректен. README, HelpText и три локали обновлены. Generated `.res` возвращены через `git checkout --`.
+- 2026-12-01, п. 3 закоммичен локально как `cdf6b68 feat: add deny policy as code and check-deny CLI`, без пуша; `origin/main` по-прежнему `f4d4924`. После этого записан этот журнал и обновлён снимок; повторно собраны приложение и тесты, DUnitX **800/800**, generated `.res` возвращены.
