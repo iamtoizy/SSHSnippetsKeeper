@@ -152,6 +152,10 @@ function ExecuteExportCommand(const Params: TCmdLineParams): Integer;
 // -run=<id> -dry-run: только предпросмотр, без печати и без записи статистики
 function ExecuteRunCommand(const Params: TCmdLineParams): Integer;
 
+// -check-deny=<file> -title=<текст>: проверка заголовка окна по политике.
+// БД не требуется; exit 0 - политика оценена, 3 - невалидный файл, 4 - нет файла
+function ExecuteCheckDenyCommand(const Params: TCmdLineParams): Integer;
+
 // Чистая сборка JSON-массива сниппетов: вынесена из команд, чтобы тестировать
 // форму вывода без перехвата консоли
 function SnippetsToJson(const Snippets: TArray<TSnippetDTO>;
@@ -190,6 +194,7 @@ uses
     Core.Interfaces.Data,
     Core.Interfaces.Settings,
     Data.Database.Security,
+    DenyPolicyService,
     FireDAC.Comp.DataSet,
     FireDAC.Comp.Script,
     FireDAC.Phys.SQLite,
@@ -1906,6 +1911,72 @@ begin
         end);
 end;
 
+function ExecuteCheckDenyCommand(const Params: TCmdLineParams): Integer;
+var
+    Policy: TDenyRuleSet;
+    Errors: TArray<string>;
+    Matches: TArray<TDenyPolicyMatch>;
+    Match: TDenyPolicyMatch;
+    ErrorText, RuleLabel, RuleNames: string;
+begin
+    if not FileExists(Params.CheckDenyFile) then
+    begin
+        if Params.Json then
+            ConsoleWrite(TDenyPolicyService.CheckToJson(Params.CheckDenyFile,
+                Default(TDenyRuleSet), Params.CheckDenyTitle,
+                ['file not found: ' + Params.CheckDenyFile]))
+        else
+            ConsoleWrite(TUIStateLoader.GetMessage(
+                'CmdLine.CheckDenyFileNotFound', [Params.CheckDenyFile]));
+        Exit(MIGRATE_EXIT_NO_FILE);
+    end;
+
+    if not TDenyPolicyService.LoadFromFile(Params.CheckDenyFile, Policy, Errors) then
+    begin
+        if Params.Json then
+            ConsoleWrite(TDenyPolicyService.CheckToJson(Params.CheckDenyFile,
+                Policy, Params.CheckDenyTitle, Errors))
+        else
+        begin
+            ConsoleWrite(TUIStateLoader.GetMessage(
+                'CmdLine.CheckDenyInvalid', [Params.CheckDenyFile]));
+            for ErrorText in Errors do
+                ConsoleWrite('  ' + ErrorText);
+        end;
+        Exit(MIGRATE_EXIT_FAILED);
+    end;
+
+    if Params.Json then
+    begin
+        // blocked вычисляется внутри CheckToJson; exit code от него не зависит
+        ConsoleWrite(TDenyPolicyService.CheckToJson(Params.CheckDenyFile,
+            Policy, Params.CheckDenyTitle, Errors));
+        Exit(MIGRATE_EXIT_OK);
+    end;
+
+    if TDenyPolicyService.TestTitle(Params.CheckDenyTitle, Policy.Rules, Matches) then
+    begin
+        RuleNames := '';
+        for Match in Matches do
+        begin
+            if Match.Name <> '' then
+                RuleLabel := Match.Name
+            else
+                RuleLabel := Match.Pattern;
+            if RuleNames <> '' then
+                RuleNames := RuleNames + ', ';
+            RuleNames := RuleNames + RuleLabel;
+        end;
+        ConsoleWrite(TUIStateLoader.GetMessage('CmdLine.CheckDenyBlocked',
+            [Params.CheckDenyTitle, RuleNames]));
+    end
+    else
+        ConsoleWrite(TUIStateLoader.GetMessage('CmdLine.CheckDenyAllowed',
+            [Params.CheckDenyTitle]));
+
+    Result := MIGRATE_EXIT_OK;
+end;
+
 function ExecuteHelpCommand: Integer;
 begin
     ConsoleWrite(TUIStateLoader.GetMessage('CmdLine.HelpTitle'));
@@ -1939,6 +2010,9 @@ begin
         Exit(ExecuteVersionCommand);
     if Params.Doctor then
         Exit(ExecuteDoctorCommand(Params));
+    // Проверка deny-политики не открывает БД: файл читается целиком
+    if Params.CheckDenyFile <> '' then
+        Exit(ExecuteCheckDenyCommand(Params));
     if Params.RunSnippetID <> 0 then
         Exit(ExecuteRunCommand(Params));
     if Params.List then

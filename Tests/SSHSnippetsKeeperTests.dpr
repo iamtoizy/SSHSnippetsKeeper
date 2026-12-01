@@ -58,6 +58,8 @@ uses
     Tests.BundleExchange in 'Tests.BundleExchange.pas',
     Tests.CategoryService in 'Tests.CategoryService.pas',
     Tests.DenyRuleSets in 'Tests.DenyRuleSets.pas',
+    Tests.DenyPolicyService in 'Tests.DenyPolicyService.pas',
+    Tests.TitlePattern in 'Tests.TitlePattern.pas',
     Tests.JsonSerializer in 'Tests.JsonSerializer.pas',
     Tests.ArrayRecord in 'Tests.ArrayRecord.pas'
     ;
@@ -135,6 +137,8 @@ begin
         TDUnitX.RegisterTestFixture(TBundleExchangeTests);
         TDUnitX.RegisterTestFixture(TCategoryServiceTests);
         TDUnitX.RegisterTestFixture(TDenyRuleSetsTests);
+        TDUnitX.RegisterTestFixture(TDenyPolicyServiceTests);
+        TDUnitX.RegisterTestFixture(TTitlePatternTests);
         TDUnitX.RegisterTestFixture(TJsonSerializerTests);
         TDUnitX.RegisterTestFixture(TArrayRecordTests);
         Runner := TDUnitX.CreateRunner([TDUnitXConsoleLogger.Create(False)]);

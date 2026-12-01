@@ -8,13 +8,14 @@
 ## Снимок состояния — читать первым (2026-12-01)
 
 - Проект: Delphi/VCL, ветка `main`.
-- Текущий HEAD: `92e2cac feat: complete host target policy editor and preview`; `origin/main` указывает на `f4d4924`. Все коммиты после `f4d4924` локальные, пуша не было.
-- Закоммичено: п. 1 `b719b77`, п. 2 `38f2279`, JSON Security Report `f0af32e`, хосты и target rules `f704585` + `92e2cac`.
+- Текущая ветка: `main`; `origin/main` указывает на `f4d4924`. Все коммиты после `f4d4924` локальные, пуша не было.
+- Закоммичено: п. 1 `b719b77`, п. 2 `38f2279`, JSON Security Report `f0af32e`, хосты и target rules `f704585` + `92e2cac`, снимок прогресса `6fc4e10`. П. 3 «Deny-политики как код» закоммичен отдельным локальным коммитом (см. журнал).
 - Untracked-пути, которые **не трогать**: `.kilo/`, `.rufp/`, `Assets/ExeData/snippets-db-key-2026-11-22_16-16-13.json`.
-- Актуальный baseline: сборка тестов Debug/Win64 успешна, DUnitX **773/773**, падений и ошибок нет. Сгенерированные `.res` возвращены через `git checkout --`.
+- Актуальный baseline: сборка приложения и тестов Debug/Win64 успешна, DUnitX **800/800**, падений и ошибок нет. Сгенерированные `.res` возвращены через `git checkout --`.
 - Текущая версия схемы БД: `APP_DB_VERSION = 15`, `PRAGMA user_version = 15`, миграция `V015__hosts_inventory.sql` / `SCHEMA_MIGRATION_015`.
 - П. 4 (хосты + target-window rules) реализован в базовом объёме и вручную проверен в изолированной VCL-копии. Неизвестный или неоднозначный хост блокирует ввод для привязанного сниппета.
-- Следующая задача: п. 3 «Deny-политики как код» - `deny-set.json` + `-check-deny` + Import/Export в редакторе. Он ещё **не начат**.
+- П. 3 реализован: `DenyPolicyService` (строгая загрузка/валидация `ssk-deny-set`, `TestTitle`, `ApplyToSettings`, JSON `ssk-deny-check`), CLI `-check-deny -title [-json]`, Import/Export в редакторе и общий `Common.TitlePattern`. CLI вручную проверен: `blocked=true`/`false` с exit `0`, битый regex с exit `3`, отсутствующий файл с exit `4`.
+- Следующая задача: п. 5 «Audit trail + `-export-audit`», миграция `V016`.
 - Коммиты делать после каждого шага **без пуша**; пуш только по отдельной явной команде пользователя.
 
 ## Цель
@@ -37,7 +38,7 @@
 
 Явно исключено из этапа 1 и не пересматривалось: Offline AI, профили rsync, Git-синхронизация, секреты из Vault/KMS, SSH-клиент, кроссплатформенность, публичный plugin API.
 
-### Этап 2 (2026-11-30, согласован, в работе: п. 1-2 и базовый п. 4 закоммичены)
+### Этап 2 (2026-11-30, согласован, в работе: п. 1-4 закоммичены)
 
 Полный порядок и объём описаны в разделе **«Новый согласованный план (2026-11-30)»** ниже.
 
@@ -111,7 +112,7 @@
 | 10 | Снимок состояния / сохранение плана | готово | 2026-11-30, этот файл; закоммичен в `b719b77` |
 | 11 | Рекурсивный `cat:` | готово | `WITH RECURSIVE`, `UNION` обрывает циклы, +3 теста |
 | 12 | CLI `-run <id> --dry-run` | готово | `-run=<id> -dry-run`, JSON, `[redacted]`, без `OnRecordRun` |
-| 13 | Deny-политики как код | не начато | п. 3; `deny-set.json` + `-check-deny` |
+| 13 | Deny-политики как код | готово | `DenyPolicyService`, `deny-set.json`, `-check-deny`, JSON, Import/Export, `Common.TitlePattern`; +27 тестов |
 | 14 | Хосты + `host:` + target rules `V015` | готово (базовый объём) | создание/редактирование хостов, группы, привязки, `host:`, `-hosts`, allow/deny, RegEx-редактор, автодополнение и сводный предпросмотр; закоммичено `f704585`, `92e2cac` |
 | 15 | Audit trail `-export-audit` `V016` | не начато | п. 5; после хостов |
 | 16 | Chains 2.0 | не начато | п. 6; после аудита |
@@ -405,7 +406,8 @@ chain_step INTEGER
 
 ### Этап 2
 
-- Regex/окна: `UI/Forms/WindowDenyBuilderUI.pas` — `TTitlePatternMode`, `WildcardToRegex`, `IsValidRegex`, `RefreshPreview`; `Common.RegexSafety.TRegexSafety.PatternIsValid`; `Automation/ProcessProfile.pas` — `EvaluateGlobalDeny`, `MatchesWindow`, `SetGlobalDenyRules`.
+- Regex/окна: `Common/Common.TitlePattern.pas` — `TTitlePatternMode`, `TTitlePattern.Build`, `WildcardToRegex`; `UI/Forms/WindowDenyBuilderUI.pas` — редактор, превью, Import/Export; `Common.RegexSafety.TRegexSafety.PatternIsValid`; `Automation/ProcessProfile.pas` — `EvaluateGlobalDeny`, `MatchesWindow`, `SetGlobalDenyRules`.
+- Deny-политика: `Core/Services/DenyPolicyService.pas` — `LoadFromFile`, `LoadFromJson`, `Validate`, `ToJson`, `SaveToFile`, `TestTitle`, `ApplyToSettings`, `CheckToJson`; CLI в `Common/Common.CmdLine.pas` и `Data/Data.Database.Migrations.pas`.
 - Deny-типы: `Core/Core.Interfaces.Settings.pas` — `TGlobalTitleDenyRule`, `TDenyRuleSet`, `TAppSettings.DenyRuleSets`, `ActiveDenyRuleSet`.
 - Запуск: `UI/Controllers/SnippetRunner.pas` — `BuildMacroContext`, `PickTargetWindow`, `TMacroContext.OnRecordRun`.
 - Миграции: `Data/Data.Database.Migrations.pas` — `APP_DB_VERSION`, `MIGRATIONS`, `ApplyColumnGuards`, `ResolveExistingDbFile`, `ConsoleDbKeyMaterial`.
@@ -419,8 +421,10 @@ chain_step INTEGER
 - JSON-экспорт Security Report готов в `f0af32e`: весь отчёт независимо от экранного фильтра; только ID сниппета, признак доверия и причины срабатывания. Причина по энтропии больше не содержит префикс секрета.
 - Хосты и target rules закоммичены в `f704585 feat: add host inventory and snippet target rules` и `92e2cac feat: complete host target policy editor and preview`.
 - Инвентарь: миграция `V015`, добавление хостов и привязка к сохранённому сниппету через «Целевые окна», `host:` по имени и адресу, `-hosts` с JSON. Для сниппета можно задать RegEx-разрешение и запрет через `WindowDenyBuilderUI`; запрет сильнее разрешения. `TSnippetRunner` проверяет актуальное окно перед печатью, в том числе из GUI-предпросмотра, горячих клавиш и цепочек; отклонённый шаг останавливает цепочку.
-- Для привязанного сниппета неизвестный или неоднозначный хост блокирует ввод. Заголовок окна не подтверждает SSH-хост. CLI dry-run без окна по-прежнему отдаёт `targetPolicy = unknown`. Добавлены редактирование существующих хостов, создание и переименование групп, изменение членства хоста и редактор RegEx-разрешения и запрета для выбранного хоста. Условия `env=`, `name=` и `group=` применяются к однозначно сопоставленному хосту; запрет имеет приоритет. Подсказки `host:` вызываются по Ctrl+Space, а сводный предпросмотр показывает результат сохранённой политики без ввода текста. `-check-deny` - отдельная задача.
+- Для привязанного сниппета неизвестный или неоднозначный хост блокирует ввод. Заголовок окна не подтверждает SSH-хост. CLI dry-run без окна по-прежнему отдаёт `targetPolicy = unknown`. Добавлены редактирование существующих хостов, создание и переименование групп, изменение членства хоста и редактор RegEx-разрешения и запрета для выбранного хоста. Условия `env=`, `name=` и `group=` применяются к однозначно сопоставленному хосту; запрет имеет приоритет. Подсказки `host:` вызываются по Ctrl+Space, а сводный предпросмотр показывает результат сохранённой политики без ввода текста. `-check-deny` реализован в п. 3.
 - В изолированной VCL-копии проверены сохранение и повторное открытие хоста с заметкой, создание и переименование группы, членство и два RegEx-правила. Причина сбоя DUnitX - пропущенная запятая в локализациях - устранена. Сборки приложения и тестов Debug/Win64 успешны, DUnitX: **773/773**, без утечек, падений и ошибок. Повторное открытие диалога подтвердило сохранение `env=test` (разрешение) и `env=prod` (запрет). По Ctrl+Space после `host:` меню показало имя и адрес хоста, а выбор имени подставил `host:"qa-policy-host"`. При первом открытии предпросмотра обнаружена ошибка инициализации формы; после исправления для локальных окон `ssh alpha.invalid` и `ssh beta.invalid` предпросмотр показал соответственно разрешение и запрет. Несохранённая замена разрешения на `env=prod` не изменила решения. Сниппеты не запускались, SSH-подключений не было.
+- П. 3 плана готов: `Core/Services/DenyPolicyService.pas` строго читает и валидирует `ssk-deny-set` (`format`, `version`, имя политики, пустые/дублирующиеся имена, битые regex, trim), пишет UTF-8 JSON, проверяет заголовок и умеет импортировать политику в настройки. CLI `-check-deny=<файл> -title=<текст> [-json]` не требует БД; exit `0` — политика оценена (независимо от `blocked`), `3` — невалидный файл/regex, `4` — файл не найден. JSON-контракт `ssk-deny-check` совпадает с планом.
+- В `WindowDenyBuilderUI` добавлены «Импорт…» и «Экспорт…» (в одиночном режиме скрыты). Импорт проверяет файл и заменяет черновик правил, применение — по «OK»; экспорт требует имя политики и валидирует набор. Построитель regex вынесен в `Common/Common.TitlePattern.pas` и переиспользуется редактором.
 - П. 1 плана готов: `cat:` рекурсивно обходит дерево категорий, несколько `cat:` работают как OR, циклы `parent_id` обрываются через `UNION`.
 - П. 2 плана готов: `-run=<id> -dry-run` выдаёт JSON-транскрипт, не печатает в терминал, не вызывает `OnRecordRun`, пароли заменяет на `[redacted]`.
 - README и HelpText обновлены: `cat:` рекурсивен, `-dry-run` обязателен и безопасен.
@@ -429,10 +433,9 @@ chain_step INTEGER
 
 ## Следующий шаг
 
-1. Реализовать п. 3: `DenyPolicyService`, `deny-set.json`, `-check-deny`, Import/Export в `WindowDenyBuilderUI` и переиспользуемый pattern-редактор.
-2. Покрыть тестами roundtrip, legacy JSON, invalid regex, case-sensitive/insensitive, пустой набор и блокировку prod-заголовка.
-3. После этапа обновить README, этот файл (снимок, чек-лист, текущее состояние, следующий шаг, журнал проверок), прогнать сборки и тесты.
-4. Коммит после каждого шага делать без пуша; пуш **не делать** без отдельной явной команды пользователя.
+1. Реализовать п. 5: audit trail и `-export-audit`, миграция `V016`; для удалённых команд в аудите использовать `typed` или `unknown`, не `success`.
+2. После этапа обновить README, этот файл (снимок, чек-лист, текущее состояние, следующий шаг, журнал проверок), прогнать сборки и тесты.
+3. Коммит после каждого шага делать без пуша; пуш **не делать** без отдельной явной команды пользователя.
 
 ## Журнал проверок
 
@@ -460,3 +463,4 @@ chain_step INTEGER
 - 2026-11-30, после исправления локализаций и ручной VCL-проверки: сборки приложения и тестов Debug/Win64 успешны, DUnitX **773/773**, без падений и ошибок. Создан локальный коммит `f704585 feat: add host inventory and snippet target rules`, без пуша.
 - 2026-11-30, редактор целевых окон: создан локальный коммит `92e2cac feat: complete host target policy editor and preview`, без пуша. HEAD после коммита - `92e2cac`; `origin/main` по-прежнему `f4d4924`.
 - 2026-12-01, снимок прогресса приведён к фактическому состоянию: п. 1-2 и базовый п. 4 закоммичены, п. 3 не начат. Сгенерированные `.res` возвращены через `git checkout --`; код не менялся, тесты не перезапускались.
+- 2026-12-01, п. 3 плана (deny-политики как код): добавлены `Core/Services/DenyPolicyService.pas`, `Common/Common.TitlePattern.pas`, CLI `-check-deny`/`-title` и Import/Export в `WindowDenyBuilderUI`. Тесты: `Tests/Tests.DenyPolicyService.pas` (+17), `Tests/Tests.TitlePattern.pas` (+7), `Tests/Tests.CmdLine.pas` (+3). Сборки приложения и тестов Debug/Win64 успешны, DUnitX **800/800**, без падений и ошибок. Вручную проверены `-check-deny`: `blocked=true` и `blocked=false` с exit `0`, битый regex с exit `3`, отсутствующий файл с exit `4`; JSON-контракт `ssk-deny-check` корректен. README, HelpText и три локали обновлены. Generated `.res` возвращены через `git checkout --`.

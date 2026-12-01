@@ -275,6 +275,24 @@ object WindowDenyBuilderDialog: TWindowDenyBuilderDialog
     DesignSize = (
       520
       41)
+    object bImport: TButton
+      Left = 12
+      Top = 8
+      Width = 110
+      Height = 25
+      Caption = 'Import'
+      TabOrder = 0
+      OnClick = bImportClick
+    end
+    object bExport: TButton
+      Left = 128
+      Top = 8
+      Width = 110
+      Height = 25
+      Caption = 'Export'
+      TabOrder = 1
+      OnClick = bExportClick
+    end
     object bOK: TButton
       Left = 282
       Top = 8
@@ -283,7 +301,7 @@ object WindowDenyBuilderDialog: TWindowDenyBuilderDialog
       Anchors = [akTop, akRight]
       Caption = 'OK'
       Default = True
-      TabOrder = 0
+      TabOrder = 2
       OnClick = bOKClick
     end
     object bCancel: TButton
@@ -294,7 +312,7 @@ object WindowDenyBuilderDialog: TWindowDenyBuilderDialog
       Anchors = [akTop, akRight]
       Cancel = True
       ModalResult = 2
-      TabOrder = 1
+      TabOrder = 3
     end
   end
 end

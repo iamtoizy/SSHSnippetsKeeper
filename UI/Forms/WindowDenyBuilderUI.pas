@@ -4,10 +4,10 @@ interface
 
 uses
     BaseFormUI,
+    Common.TitlePattern,
     Core.Interfaces.App,
     Core.Interfaces.Settings,
     System.Classes,
-    System.RegularExpressions,
     System.SysUtils,
     UI.ListViewColumnSizing,
     Vcl.ComCtrls,
@@ -19,10 +19,6 @@ uses
     ;
 
 type
-    // Режим построения regex из пользовательского текста: литеральные
-    // режимы экранируются через TRegEx.Escape, маска переводит * и ?
-    TTitlePatternMode = (pmContains, pmStartsWith, pmEndsWith, pmExact, pmWildcard, pmRegex);
-
     // Конструктор правил глобального запрета ввода: собирает regex
     // заголовка окна из текстовых режимов без ручного написания
     // выражений. Живое превью показывает, какие из открытых окон
@@ -53,6 +49,8 @@ type
         lvPreview: TListView;
         lbPreviewEmpty: TLabel;
         pBottom: TPanel;
+        bImport: TButton;
+        bExport: TButton;
         bOK: TButton;
         bCancel: TButton;
         procedure bAddClick(Sender: TObject);
@@ -70,18 +68,18 @@ type
         procedure lvPreviewDblClick(Sender: TObject);
         procedure lvRulesSelectItem(Sender: TObject; Item: TListItem; Selected: Boolean);
         procedure bOKClick(Sender: TObject);
+        procedure bImportClick(Sender: TObject);
+        procedure bExportClick(Sender: TObject);
     private
-    FRules: TArray<TGlobalTitleDenyRule>;
-    FSingleMode: Boolean;
-    FEditingIndex: Integer;
-    FUpdating: Boolean;
-    FColFitter: TListViewColumnFitter;
-    FDirty: Boolean;
-    FActiveTemplateName: string;
+        FRules: TArray<TGlobalTitleDenyRule>;
+        FSingleMode: Boolean;
+        FEditingIndex: Integer;
+        FUpdating: Boolean;
+        FColFitter: TListViewColumnFitter;
+        FDirty: Boolean;
+        FActiveTemplateName: string;
         function CurrentMode: TTitlePatternMode;
         function CurrentPattern: string;
-        function BuildPattern(const AText: string; AMode: TTitlePatternMode): string;
-        function WildcardToRegex(const AMask: string): string;
         function RuleDisplayName(const ARule: TGlobalTitleDenyRule): string;
         function IsValidRegex(const APattern: string): Boolean;
         procedure LoadRuleToEditor(const ARule: TGlobalTitleDenyRule);
@@ -118,7 +116,10 @@ implementation
 uses
     Common.Localization,
     Common.RegexSafety,
+    DenyPolicyService,
     ProcessProfile,
+    System.IOUtils,
+    Vcl.Dialogs,
     WindowMonitor
     ;
 
@@ -217,11 +218,16 @@ begin
         Instance.bDeleteTemplate.Hint := TUIStateLoader.GetMessage('Settings.DenySetsDeleteHint');
         Instance.bOK.Caption := TUIStateLoader.GetMessage('Common.OK');
         Instance.bCancel.Caption := TUIStateLoader.GetMessage('Common.Cancel');
+        Instance.bImport.Caption := TUIStateLoader.GetMessage('Settings.DenySetsImportBtn');
+        Instance.bExport.Caption := TUIStateLoader.GetMessage('Settings.DenySetsExportBtn');
 
         if ASingleMode then
         begin
             Instance.leText.Text := APattern;
             Instance.pTemplates.Visible := False;
+            // Политика - это набор правил, в одиночном редакторе ей не место
+            Instance.bImport.Visible := False;
+            Instance.bExport.Visible := False;
         end
         else
         begin
@@ -267,41 +273,7 @@ end;
 
 function TWindowDenyBuilderDialog.CurrentPattern: string;
 begin
-    Result := BuildPattern(Trim(leText.Text), CurrentMode);
-end;
-
-function TWindowDenyBuilderDialog.BuildPattern(const AText: string;
-    AMode: TTitlePatternMode): string;
-begin
-    case AMode of
-        pmContains: Result := '.*' + TRegEx.Escape(AText) + '.*';
-        pmStartsWith: Result := '^' + TRegEx.Escape(AText);
-        pmEndsWith: Result := TRegEx.Escape(AText) + '$';
-        pmExact: Result := '^' + TRegEx.Escape(AText) + '$';
-        pmWildcard: Result := WildcardToRegex(AText);
-    else
-        Result := AText;
-    end;
-end;
-
-function TWindowDenyBuilderDialog.WildcardToRegex(const AMask: string): string;
-var
-    SB: TStringBuilder;
-    Ch: Char;
-begin
-    SB := TStringBuilder.Create(Length(AMask) * 2);
-    try
-        for Ch in AMask do
-            case Ch of
-                '*': SB.Append('.*');
-                '?': SB.Append('.');
-            else
-                SB.Append(TRegEx.Escape(Ch));
-            end;
-        Result := SB.ToString;
-    finally
-        SB.Free;
-    end;
+    Result := TTitlePattern.Build(Trim(leText.Text), CurrentMode);
 end;
 
 function TWindowDenyBuilderDialog.RuleDisplayName(const ARule: TGlobalTitleDenyRule): string;
@@ -949,6 +921,153 @@ begin
     if Item = nil then
         Exit;
     leText.Text := Item.Caption;
+end;
+
+function JoinDenyErrors(const AErrors: TArray<string>): string;
+var
+    ErrorText: string;
+begin
+    Result := '';
+    for ErrorText in AErrors do
+    begin
+        if Result <> '' then
+            Result := Result + sLineBreak;
+        Result := Result + ErrorText;
+    end;
+end;
+
+function PolicyFileStem(const AName: string): string;
+var
+    Ch: Char;
+begin
+    Result := '';
+    for Ch in AName do
+        if CharInSet(Ch, ['\', '/', ':', '*', '?', '"', '<', '>', '|']) then
+            Result := Result + '_'
+        else
+            Result := Result + Ch;
+    Result := Trim(Result);
+    if Result = '' then
+        Result := 'deny-set';
+end;
+
+procedure TWindowDenyBuilderDialog.bImportClick(Sender: TObject);
+var
+    Dialog: TOpenDialog;
+    Policy: TDenyRuleSet;
+    Errors: TArray<string>;
+begin
+    Dialog := TOpenDialog.Create(Self);
+    try
+        Dialog.Title := TUIStateLoader.GetMessage('Settings.DenySetsImportTitle');
+        Dialog.Filter := TUIStateLoader.GetMessage('Settings.DenySetsJsonFilter');
+        Dialog.DefaultExt := 'json';
+        Dialog.Options := Dialog.Options + [ofFileMustExist];
+        if not Dialog.Execute then
+            Exit;
+
+        if not TDenyPolicyService.LoadFromFile(Dialog.FileName, Policy, Errors) then
+        begin
+            MessagesHandler.ShowError(Format(
+                TUIStateLoader.GetMessage('Settings.DenySetsImportFailed'),
+                [JoinDenyErrors(Errors)]));
+            Exit;
+        end;
+
+        if (Length(FRules) > 0) and not MessagesHandler.AskWarning(
+            TUIStateLoader.GetMessage('Settings.DenySetsImportConfirm'),
+            TUIStateLoader.GetMessage('Common.Warning')) then
+            Exit;
+
+        // Импорт заменяет черновик редактора, но не настройки: применение
+        // происходит по OK, как и у правил, добавленных вручную
+        FRules := Copy(Policy.Rules, 0, Length(Policy.Rules));
+        FActiveTemplateName := '';
+        FEditingIndex := -1;
+
+        FUpdating := True;
+        try
+            RebuildRuleList;
+            if Length(FRules) > 0 then
+                lvRules.ItemIndex := 0;
+        finally
+            FUpdating := False;
+        end;
+
+        if Length(FRules) > 0 then
+            LoadRuleToEditor(FRules[0])
+        else
+            ResetEditor;
+
+        MarkDirty;
+        RefreshGenerated;
+        RefreshPreview;
+        MessagesHandler.ShowInfo(Format(
+            TUIStateLoader.GetMessage('Settings.DenySetsImportDone'),
+            [Length(FRules), Dialog.FileName]));
+    finally
+        Dialog.Free;
+    end;
+end;
+
+procedure TWindowDenyBuilderDialog.bExportClick(Sender: TObject);
+var
+    Dialog: TSaveDialog;
+    Policy: TDenyRuleSet;
+    Errors: TArray<string>;
+    PolicyName: string;
+begin
+    if Length(FRules) = 0 then
+    begin
+        MessagesHandler.ShowError(
+            TUIStateLoader.GetMessage('Settings.DenySetsExportEmpty'));
+        Exit;
+    end;
+
+    PolicyName := FActiveTemplateName;
+    if not MessagesHandler.AskInput(
+        TUIStateLoader.GetMessage('Settings.DenySetsExportNameTitle'),
+        TUIStateLoader.GetMessage('Settings.DenySetsExportNamePrompt'),
+        PolicyName) then
+        Exit;
+    PolicyName := Trim(PolicyName);
+    if PolicyName = '' then
+        Exit;
+
+    Policy := Default(TDenyRuleSet);
+    Policy.Name := PolicyName;
+    Policy.Rules := Copy(FRules, 0, Length(FRules));
+    if not TDenyPolicyService.Validate(Policy, Errors) then
+    begin
+        MessagesHandler.ShowError(Format(
+            TUIStateLoader.GetMessage('Settings.DenySetsExportInvalid'),
+            [JoinDenyErrors(Errors)]));
+        Exit;
+    end;
+
+    Dialog := TSaveDialog.Create(Self);
+    try
+        Dialog.Title := TUIStateLoader.GetMessage('Settings.DenySetsExportTitle');
+        Dialog.Filter := TUIStateLoader.GetMessage('Settings.DenySetsJsonFilter');
+        Dialog.DefaultExt := 'json';
+        Dialog.FileName := PolicyFileStem(PolicyName) + '.json';
+        if not Dialog.Execute then
+            Exit;
+
+        if not TDenyPolicyService.SaveToFile(Dialog.FileName, Policy) then
+        begin
+            MessagesHandler.ShowError(Format(
+                TUIStateLoader.GetMessage('Settings.DenySetsExportFailed'),
+                [Dialog.FileName]));
+            Exit;
+        end;
+
+        MessagesHandler.ShowInfo(Format(
+            TUIStateLoader.GetMessage('Settings.DenySetsExportDone'),
+            [Length(Policy.Rules), Dialog.FileName]));
+    finally
+        Dialog.Free;
+    end;
 end;
 
 procedure TWindowDenyBuilderDialog.bOKClick(Sender: TObject);

@@ -69,6 +69,12 @@ type
         procedure InvalidRunIDIsConsoleCommand;
         [Test]
         procedure DryRunAloneStaysInGui;
+        [Test]
+        procedure CheckDenyWithEqualsAndTitle;
+        [Test]
+        procedure CheckDenyWithSeparateValuesAndAliases;
+        [Test]
+        procedure TitleAloneStaysInGui;
     end;
 
 implementation
@@ -367,6 +373,37 @@ begin
     P := Parse(['-dry-run']);
     Assert.IsTrue(P.DryRun);
     Assert.AreEqual(0, P.RunSnippetID);
+    Assert.IsFalse(P.HasConsoleCommand);
+end;
+
+procedure TCmdLineTests.CheckDenyWithEqualsAndTitle;
+var
+    P: TCmdLineParams;
+begin
+    P := Parse(['-check-deny=C:\policies\deny-set.json',
+        '-title=Prod DB - MobaXterm', '-json']);
+    Assert.AreEqual('C:\policies\deny-set.json', P.CheckDenyFile);
+    Assert.AreEqual('Prod DB - MobaXterm', P.CheckDenyTitle);
+    Assert.IsTrue(P.Json);
+    Assert.IsTrue(P.HasConsoleCommand);
+end;
+
+procedure TCmdLineTests.CheckDenyWithSeparateValuesAndAliases;
+var
+    P: TCmdLineParams;
+begin
+    P := Parse(['/CHECKDENY', 'deny-set.json', '/TITLE', 'prod db']);
+    Assert.AreEqual('deny-set.json', P.CheckDenyFile);
+    Assert.AreEqual('prod db', P.CheckDenyTitle);
+    Assert.IsTrue(P.HasConsoleCommand);
+end;
+
+procedure TCmdLineTests.TitleAloneStaysInGui;
+var
+    P: TCmdLineParams;
+begin
+    P := Parse(['-title=prod db']);
+    Assert.AreEqual('prod db', P.CheckDenyTitle);
     Assert.IsFalse(P.HasConsoleCommand);
 end;
 

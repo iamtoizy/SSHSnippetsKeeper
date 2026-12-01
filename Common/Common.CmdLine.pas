@@ -34,6 +34,10 @@ type
         // 0 = ключа нет, -1 = некорректное значение
         RunSnippetID: Integer;
         DryRun: Boolean;
+        // Проверка deny-политики из файла: -check-deny=<file> -title=<текст>.
+        // БД не нужна: политика читается целиком из JSON
+        CheckDenyFile: string;
+        CheckDenyTitle: string;
 
         class function Parse: TCmdLineParams; static;
         class function ParseFrom(const Args: TArray<string>): TCmdLineParams; static;
@@ -109,7 +113,9 @@ begin
                 // если он не является ключом (для backup значение опционально)
                 if (Name = 'db') or (Name = 'user') or (Name = 'newdb') or
                     (Name = 'backup') or (Name = 'search') or (Name = 'export') or
-                    (Name = 'limit') or (Name = 'run') then
+                    (Name = 'limit') or (Name = 'run') or
+                    (Name = 'check-deny') or (Name = 'checkdeny') or
+                    (Name = 'title') then
                     if (I + 1 < Length(Args)) and (not IsSwitchToken(Args[I + 1].Trim)) then
                     begin
                         Inc(I);
@@ -165,7 +171,11 @@ begin
                     Result.RunSnippetID := -1;
             end
             else if (Name = 'dry-run') or (Name = 'dryrun') then
-                Result.DryRun := True;
+                Result.DryRun := True
+            else if (Name = 'check-deny') or (Name = 'checkdeny') then
+                Result.CheckDenyFile := Value
+            else if Name = 'title' then
+                Result.CheckDenyTitle := Value;
         end;
 
         Inc(I);
@@ -176,7 +186,7 @@ function TCmdLineParams.HasConsoleCommand: Boolean;
 begin
     Result := Migrate or Backup or CheckDB or Version or Help or Doctor or
         List or Hosts or (NewDB <> '') or (SearchQuery <> '') or (ExportPath <> '') or
-        (RunSnippetID <> 0);
+        (RunSnippetID <> 0) or (CheckDenyFile <> '');
 end;
 
 end.
