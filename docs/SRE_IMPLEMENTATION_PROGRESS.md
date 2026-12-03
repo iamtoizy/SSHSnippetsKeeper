@@ -8,8 +8,8 @@
 ## Снимок состояния — читать первым (2026-12-03)
 
 - Проект: Delphi/VCL, ветка `main`.
-- Текущая ветка: `main`; `origin/main` указывает на `bbfc036`. Все коммиты после него локальные, пуша не было.
-- Закоммичено: п. 1 `b719b77`, п. 2 `38f2279`, JSON Security Report `f0af32e`, хосты и target rules `f704585` + `92e2cac`, снимок прогресса `6fc4e10`, п. 3 `cdf6b68`, п. 5 `5c1e1bc`, п. 6 `77c62dc`, справка `66de62f`.
+- Текущая ветка: `main`; `origin/main` указывает на `66de62f` (справка запушена). Локально не запушены README/docs `e69c49d` и запись статуса после него.
+- Закоммичено: п. 1 `b719b77`, п. 2 `38f2279`, JSON Security Report `f0af32e`, хосты и target rules `f704585` + `92e2cac`, снимок прогресса `6fc4e10`, п. 3 `cdf6b68`, п. 5 `5c1e1bc`, п. 6 `77c62dc`, справка `66de62f`, README/docs `e69c49d`.
 - Untracked-пути, которые **не трогать**: `.kilo/`, `.rufp/`, `Assets/ExeData/snippets-db-key-2026-11-22_16-16-13.json`.
 - Актуальный baseline: сборка приложения и тестов Debug/Win64 успешна, DUnitX **814/814**, падений и ошибок нет.
 - Текущая версия схемы БД: `APP_DB_VERSION = 17`, `PRAGMA user_version = 17`, миграция `V017__chain_steps_v2.sql` / `SCHEMA_MIGRATION_017` (колонки `snippet_chain_steps`: `timeout_ms`, `target_window`, `continue_on_error`, `vars`; `Resources/Migrations.res` пересобран brcc32).
@@ -430,7 +430,7 @@ chain_step INTEGER
 
 ## Текущее состояние
 
-- Ветка `main`: все изменения после `bbfc036` (`origin/main`) остаются локальными: `5c1e1bc` (п. 5), `77c62dc` (п. 6) и `66de62f` (справка).
+- Ветка `main`: `origin/main` = `66de62f` (справка запушена); локально не запушены `e69c49d` (README/docs) и запись статуса после него.
 - П. 5 (audit trail) закоммичен `5c1e1bc feat: add run audit trail and export-audit CLI`.
 - П. 6 «Chains 2.0» закоммичен `77c62dc feat: add chain step timeout, target window, continue-on-error and variables`: миграция `V017` (guard-колонки в `snippet_chain_steps`, `APP_DB_VERSION = 17`), шаг цепочки хранит таймаут/окно/COE/переменные, `TChainRunner` выполняет новые свойства и закрывает таймаут-аудит как `failed`, редактор получил поля таймаута, окна, переменных и чекбокс COE + колонку «Опции», макро-движок получил `{CVAR:ИМЯ}` и `ResolveSingleLine`. Локали master/ru/en дополнены. Тесты **814/814**, сборки Debug/Win64 успешны, `Resources/Migrations.res` пересобран, CLI-миграция v16→v17 проверена на копиях БД. Живой прогон цепочки с печатью в реальном окне не выполнялся.
 - JSON-экспорт Security Report готов в `f0af32e`: весь отчёт независимо от экранного фильтра; только ID сниппета, признак доверия и причины срабатывания. Причина по энтропии больше не содержит префикс секрета.
@@ -448,10 +448,9 @@ chain_step INTEGER
 
 ## Следующий шаг
 
-1. Коммит README и `docs/SRE_IMPLEMENTATION_PROGRESS.md` без пуша.
-2. По команде пользователя: retention/prune журнала запусков или ИБ-рекомендации (предупреждение при plaintext-экспорте аудита).
-3. Живой прогон цепочки и просмотр вкладки «Запуски» в GUI при необходимости.
-4. Коммит после каждого шага делать без пуша; пуш **не делать** без отдельной явной команды пользователя.
+1. По команде пользователя: retention/prune журнала запусков или ИБ-рекомендации (предупреждение при plaintext-экспорте аудита).
+2. Живой прогон цепочки и просмотр вкладки «Запуски» в GUI при необходимости.
+3. Коммит после каждого шага делать без пуша; пуш **не делать** без отдельной явной команды пользователя.
 
 ## Журнал проверок
 
@@ -485,4 +484,5 @@ chain_step INTEGER
 - 2026-12-01, п. 5 закоммичен локально как `5c1e1bc feat: add run audit trail and export-audit CLI` (33 файла, +1279/−43) без пуша; `origin/main` после него `bbfc036`.
 - 2026-12-01, п. 6 «Chains 2.0»: миграция `V017__chain_steps_v2.sql` (4 guard-колонки `snippet_chain_steps`, `V010` дополнен колонками для свежих БД, `000_schema_init.sql` → `user_version = 17`, `Migrations.rc` + `Resources/Migrations.res` через brcc32). `TChainStepDTO` расширен `TimeoutMs/TargetWindow/ContinueOnError/Vars`; репозиторий читает и пишет их с `COALESCE`; `ChainService.SaveSteps` нормализует (timeout >= 0, trim окна, `NormalizeChainVars`). Переменные: `NormalizeChainVars`/`ResolveChainVars` в `Core.Entities.Chain`; `TMacroEngine.ResolveSingleLine` и value-макрос `{CVAR:ИМЯ}` (пустая переменная → пустая строка, `{CVAR}` без аргумента → fail-closed `tkUnknown`); `TMacroContext.Variables` и `TSnippetRunner.ChainVariables`; `${VAR}` bash остаётся текстом. `TChainRunner.RunSteps`: таймаут шага (0 → 20000, max 600000) в детекторе зависания, target window шага через `FindStepTargetWindow` (подстрока заголовка или класс, только разрешённые окна), continue-on-error с подсчётом FailedSteps и сводкой `SummaryFailedSteps`, `MarkChainStepFailed` закрывает `'unknown'`-строку таймаута как `failed` (`TRunAuditFilter.ChainID/ChainStep` добавлены в сущность и `RunAuditRepository.Query`). Редактор: `edTimeout`, `edTarget`, `memVars`, `chkContinueOnError`, колонка «Опции» (C/T/W/$), сохранение COE при смене выделения; локали master/ru/en. Тесты: `Tests.Chains` +3/расширены 2 (roundtrip новых полей, отрицательный timeout, `NormalizeVars_TrimsAndDropsInvalid`), `Tests.DbMigrations` +`V017_UpgradesChainStepsAndKeepsDefaults`, `RunAudit_OneRowPerRun` + фильтр ChainID/ChainStep и закрытие failed, V015-тест `AppliedCount` 1→2 и `user_version` 16→17; `Tests.MacroEngine` +7 (`{CVAR}` parse/unknown/bad name/resolution/missing → empty, `ResolveSingleLine`, bash `${VAR}`). Промежуточно 4 падения: два неверных ожидания тестов и `AppliedCount`/`ValidateCommands`; исправлены ожидания и `IsValidChainVarName` (запрет имени с цифры) и trim значения в `NormalizeChainVars`. Финал: сборки Debug/Win64 приложения и тестов успешны, DUnitX **814/814**, без падений и ошибок. CLI-смоук Temp\rufp\chains2-smoke: `/migrate` трёх минимальных v16-БД → v17 с дефолтами старых шагов, `/checkdb` ok. Не проверено: живой прогон цепочки с печатью (GUI), коммит.
 - 2026-12-01, п. 6 закоммичен как `77c62dc feat: add chain step timeout, target window, continue-on-error and variables` (24 файла) без пуша; `origin/main` остаётся `bbfc036`.
-- 2026-12-03, актуализация документации после п. 5-6: README дополнен журналом «Запуски» и `-export-audit` (JSON `ssk-audit-export`, фильтры `-user/-from/-to/-host/-status`, коды 0/2/3/4), `-hosts`, разделом «Хосты и целевые окна», Chains 2.0 (таймаут/окно/COE/переменные), макросом `{CVAR:ИМЯ}`, миграциями V001–V017 и счётчиком тестов 71 группа/814. HelpText в `ui-texts-{master,ru,en}.json` дополнен `-hosts` и `-export-audit`; JSON провалидирован, справка закоммичена `66de62f`. Сборка приложения и тестов Debug/Win64 успешна, DUnitX **814/814**, generated `.res` возвращены через `git checkout --`.
+- 2026-12-03, актуализация документации после п. 5-6: README дополнен журналом «Запуски» и `-export-audit` (JSON `ssk-audit-export`, фильтры `-user/-from/-to/-host/-status`, коды 0/2/3/4), `-hosts`, разделом «Хосты и целевые окна», Chains 2.0 (таймаут/окно/COE/переменные), макросом `{CVAR:ИМЯ}`, миграциями V001–V017 и счётчиком тестов 71 группа/814. HelpText в `ui-texts-{master,ru,en}.json` дополнен `-hosts` и `-export-audit`; JSON провалидирован, справка закоммичена `66de62f` и запушена. Сборка приложения и тестов Debug/Win64 успешна, DUnitX **814/814**, generated `.res` возвращены через `git checkout --`.
+- 2026-12-03, README и `docs/SRE_IMPLEMENTATION_PROGRESS.md` закоммичены как `e69c49d docs: refresh README and SRE progress for audit and chains 2.0` (2 файла) без пуша; позже справка `66de62f` запушена, `origin/main` = `66de62f`, коммит документации остаётся локальным.
