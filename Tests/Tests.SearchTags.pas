@@ -58,6 +58,10 @@ type
         [Test]
         procedure TargetPolicy_MetadataDenyDoesNotDependOnTitleText;
         [Test]
+        procedure TargetPolicy_PreviewUsesDraftWithoutSaving;
+        [Test]
+        procedure TargetPolicy_LiteralTitleNeedsNoHost;
+        [Test]
         procedure AdvancedFTS_BareWord_FindsByTag;
         [Test]
         procedure LanguageLocked_RoundTrip;
@@ -407,6 +411,84 @@ begin
     Window.WindowTitle := 'ssh alpha.invalid';
     Assert.IsFalse(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
     Assert.AreEqual('Terminal.TargetNoAllow', Reason);
+end;
+
+procedure TSearchTagsTests.TargetPolicy_PreviewUsesDraftWithoutSaving;
+var
+    SnippetID: Integer;
+    Window: TWindowMonitorInfo;
+    Draft: TSnippetTargetDraft;
+    Detail: TTargetPolicyDetail;
+    Reason: string;
+begin
+    SnippetID := AddSnippet('draft policy', 'echo safe');
+    FConn.ExecSQL('INSERT INTO hosts(id,user_id,name,hostname,env) VALUES ' +
+        '(701,1,''alpha'',''alpha.invalid'',''test''),(702,1,''beta'',''beta.invalid'',''prod'')');
+    FConn.ExecSQL('INSERT INTO snippet_hosts(snippet_id,host_id) VALUES(?,702)', [SnippetID]);
+    FConn.ExecSQL('INSERT INTO snippet_window_rules(snippet_id,effect,title_pattern,notes) ' +
+        'VALUES(?,''allow'',''beta'',?)', [SnippetID, SnippetTargetDialogRule]);
+    FConn.ExecSQL('INSERT INTO snippet_window_rules(snippet_id,effect,notes) ' +
+        'VALUES(?,''allow'',?)', [SnippetID, HostMetadataRulePrefix + 'env=prod']);
+    Window := Default(TWindowMonitorInfo);
+    Window.WindowTitle := 'ssh alpha.invalid';
+    Draft := Default(TSnippetTargetDraft);
+    Draft.AllowTitle := 'invalid$';
+    Draft.ReplaceMetadata := True;
+    Draft.Metadata[0] := 'env=test';
+    Assert.IsTrue(PreviewSnippetWindow(FConn, SnippetID, 1, Window, nil, Draft, Reason, Detail));
+    Assert.AreEqual('alpha', Detail.HostName);
+    Assert.AreEqual('test', Detail.Environment);
+    Assert.IsFalse(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    Assert.AreEqual('Terminal.TargetHostNotSelected', Reason);
+    Draft.DenyTitle := '^ssh alpha';
+    Assert.IsFalse(PreviewSnippetWindow(FConn, SnippetID, 1, Window, nil, Draft, Reason, Detail));
+    Assert.AreEqual('Terminal.TargetDenied', Reason);
+    Window.WindowTitle := 'ssh beta.invalid';
+    Assert.IsFalse(PreviewSnippetWindow(FConn, SnippetID, 1, Window, nil, Draft, Reason, Detail));
+    Assert.AreEqual('Terminal.TargetNoAllow', Reason);
+    Assert.AreEqual('env=test', Detail.Condition);
+    Assert.IsTrue(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    Draft.Hosts := [701];
+    Assert.IsFalse(PreviewSnippetWindow(FConn, SnippetID, 1, Window, nil, Draft, Reason, Detail));
+    Assert.AreEqual('Terminal.TargetHostNotSelected', Reason);
+end;
+
+procedure TSearchTagsTests.TargetPolicy_LiteralTitleNeedsNoHost;
+var
+    SnippetID: Integer;
+    Window: TWindowMonitorInfo;
+    Draft: TSnippetTargetDraft;
+    Detail: TTargetPolicyDetail;
+    Reason: string;
+begin
+    SnippetID := AddSnippet('literal policy', 'echo safe');
+    FConn.ExecSQL('INSERT INTO snippet_window_rules(snippet_id,effect,title_pattern,pattern_mode,notes) ' +
+        'VALUES(?,''allow'',''TEST-OPS'',''contains'',?)', [SnippetID, SnippetTargetDialogRule]);
+    Window := Default(TWindowMonitorInfo);
+    Window.WindowTitle := 'prod console - TEST-OPS';
+    Assert.IsTrue(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    Window.WindowTitle := 'prod console';
+    Assert.IsFalse(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    Assert.AreEqual('Terminal.TargetNoAllow', Reason);
+    FConn.ExecSQL('INSERT INTO hosts(id,user_id,name,hostname,env) VALUES(701,1,''alpha'',''alpha.invalid'',''test'')');
+    FConn.ExecSQL('INSERT INTO snippet_window_rules(snippet_id,effect,notes) VALUES(?,''allow'',?)',
+        [SnippetID, HostMetadataRulePrefix + 'env=test']);
+    Assert.IsFalse(AllowsSnippetTarget(FConn, FConn.ExecSQLScalar('SELECT MAX(id) FROM snippets'), 1, Window, Reason));
+    Assert.AreEqual('Terminal.TargetUnknown', Reason);
+    Draft := Default(TSnippetTargetDraft);
+    Draft.LiteralTitle := True;
+    Draft.AllowTitle := 'TEST-OPS';
+    Assert.IsFalse(PreviewSnippetWindow(FConn, SnippetID, 1, Window, nil, Draft, Reason, Detail));
+    Assert.AreEqual('Terminal.TargetUnknown', Reason);
+    Assert.IsFalse(Detail.TitleMatched);
+    Window.WindowTitle := 'prod console - TEST-OPS';
+    Assert.IsFalse(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    Assert.AreEqual('Terminal.TargetUnknown', Reason);
+    Assert.IsFalse(PreviewSnippetWindow(FConn, SnippetID, 1, Window, nil, Draft, Reason, Detail));
+    Assert.AreEqual('Terminal.TargetUnknown', Reason);
+    Assert.IsTrue(Detail.TitleMatched);
+    Draft.ReplaceMetadata := True;
+    Assert.IsTrue(PreviewSnippetWindow(FConn, SnippetID, 1, Window, nil, Draft, Reason, Detail));
 end;
 
 procedure TSearchTagsTests.Advanced_HostFilter_MatchesLinkedHostsOnly;

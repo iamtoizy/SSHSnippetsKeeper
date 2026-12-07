@@ -433,6 +433,7 @@ var
     MatchedRule: string;
     Item: TListItem;
     StatusText: string;
+    Matched: Boolean;
 begin
     lvPreview.Items.BeginUpdate;
     try
@@ -451,8 +452,6 @@ begin
         end
         else
         begin
-            // Одиночный режим и пустой набор: вопрос превью - «что запретит
-            // выражение из редактора», галка ни на что не влияет
             SetLength(EvaluateRules, 1);
             EvaluateRules[0] := Default(TGlobalTitleDenyRule);
             EvaluateRules[0].Pattern := CurrentPattern;
@@ -462,7 +461,15 @@ begin
 
         for Info in Raw do
         begin
-            if TProcessProfile.EvaluateGlobalDeny(Info.WindowTitle, EvaluateRules, MatchedRule) then
+            Matched := TProcessProfile.EvaluateGlobalDeny(Info.WindowTitle, EvaluateRules, MatchedRule);
+            if FSingleMode then
+            begin
+                if Matched then
+                    StatusText := TUIStateLoader.GetMessage('Settings.DenyRulesPreviewMatch')
+                else
+                    StatusText := TUIStateLoader.GetMessage('Settings.DenyRulesPreviewNoMatch');
+            end
+            else if Matched then
                 StatusText := TUIStateLoader.GetMessage('Settings.DenyRulesPreviewBlocked')
             else
                 StatusText := TUIStateLoader.GetMessage('Settings.DenyRulesPreviewPass');

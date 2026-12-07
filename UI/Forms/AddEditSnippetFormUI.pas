@@ -2430,8 +2430,8 @@ begin
     FSnippet := Snippet;
     FCategoryID := CatID;
     FUserID := UserID;
-    bHistory.Visible := IsEditMode;
-    bDiff.Visible := IsEditMode;
+    bHistory.Enabled := IsEditMode;
+    bDiff.Enabled := IsEditMode;
 
 {$IFNDEF SSK_NO_AI}
     FIsAICanceled := False;

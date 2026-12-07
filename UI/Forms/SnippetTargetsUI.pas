@@ -4,24 +4,36 @@ interface
 
 uses
     Core.Interfaces.App,
+    HostRepository,
     System.Classes,
     System.UITypes,
+    Vcl.Controls,
     Vcl.Forms,
     Vcl.StdCtrls,
     Vcl.CheckLst;
 
 type
-    THostMetadataConditions = array[0..1] of string;
-
     TSnippetTargetsDialog = class(TForm)
     private
         FContext: IAppContext;
         FUserID, FSnippetID: Integer;
         FHosts: TCheckListBox;
         FAllow, FDeny: TEdit;
+        FMode, FLiteral: TComboBox;
+        FAdvanced: TWinControl;
+        FModeHint: TLabel;
+        FSimpleLocked, FLoadedLiteral: Boolean;
+        FLastMode: Integer;
         FMetadata: THostMetadataConditions;
+        FMetadataChanged, FMultipleMetadata: Boolean;
         FInventoryHostID: Int64;
         FGroups: TCheckListBox;
+        procedure ChangeMode(Sender: TObject);
+        function DetectMode: Integer;
+        function AllowPatternMode: string;
+        procedure ShowHelp(Sender: TObject);
+        function CollectDraft: TSnippetTargetDraft;
+        function PreviewVerdict(const Reason: string; const Detail: TTargetPolicyDetail): string;
         procedure EditMetadata(Sender: TObject);
         procedure LoadMetadata;
         procedure StoreMetadata;
@@ -40,7 +52,7 @@ type
         procedure ChangeGroup(const DialogTitle: string; GroupID: Int64; const CurrentName: string);
         procedure LoadGroups;
         procedure AddButton(const Key: string; X, Y, W: Integer; Click: TNotifyEvent;
-            Modal: Integer = mrNone);
+            Modal: Integer = mrNone; Container: TWinControl = nil);
         procedure AddPatternFields(AllowY, DenyY: Integer);
         procedure LoadRules(ForHost: Boolean);
         function ValidateRules: Boolean;
@@ -59,12 +71,12 @@ uses
     BaseFormUI,
     Common.Localization,
     Common.RegexSafety,
+    CustomHelpFormUI,
     FireDAC.Comp.Client,
-    HostRepository,
+    System.RegularExpressions,
     System.SysUtils,
     UI.ListViewColumnSizing,
     Vcl.ComCtrls,
-    Vcl.Controls,
     Vcl.Dialogs,
     Vcl.ExtCtrls,
     WindowDenyBuilderUI,
@@ -150,12 +162,15 @@ begin
 end;
 
 procedure TSnippetTargetsDialog.AddButton(const Key: string; X, Y, W: Integer;
-    Click: TNotifyEvent; Modal: Integer);
+    Click: TNotifyEvent; Modal: Integer; Container: TWinControl);
 var
     B: TButton;
 begin
     B := TButton.Create(Self);
-    B.Parent := Self;
+    if Assigned(Container) then
+        B.Parent := Container
+    else
+        B.Parent := Self;
     B.SetBounds(X, Y, W, 25);
     B.Caption := TUIStateLoader.GetMessage('Terminal.' + Key);
     B.OnClick := Click;
@@ -169,25 +184,31 @@ procedure TSnippetTargetsDialog.AddPatternFields(AllowY, DenyY: Integer);
         L: TLabel;
     begin
         L := TLabel.Create(Self);
-        L.Parent := Self;
+        if Assigned(FAdvanced) then
+            L.Parent := FAdvanced
+        else
+            L.Parent := Self;
         L.SetBounds(12, Y, 420, 18);
         L.Caption := TUIStateLoader.GetMessage('Terminal.' + Key);
         Result := TEdit.Create(Self);
-        Result.Parent := Self;
+        Result.Parent := L.Parent;
         Result.SetBounds(12, Y + 20, 382, 24);
         L.FocusControl := Result;
     end;
 begin
     FAllow := PatternEdit('TargetAllowPattern', AllowY);
     FDeny := PatternEdit('TargetDenyPattern', DenyY);
-    AddButton('TargetBuild', 400, AllowY + 19, 108, BuildPattern);
-    AddButton('TargetBuild', 400, DenyY + 19, 108, BuildPattern);
+    AddButton('TargetBuild', 400, AllowY + 19, 108, BuildPattern, mrNone, FAdvanced);
+    AddButton('TargetBuild', 400, DenyY + 19, 108, BuildPattern, mrNone, FAdvanced);
 end;
 
 class procedure TSnippetTargetsDialog.Execute(Owner: TComponent;
     const Context: IAppContext; UserID, SnippetID: Integer);
 var
     Dialog: TSnippetTargetsDialog;
+    Panel: TPanel;
+    Prompt: TLabel;
+    Window: TWindowMonitorInfo;
 begin
     if (UserID <= 0) or (SnippetID <= 0) then
         Exit;
@@ -200,51 +221,256 @@ begin
         Dialog.Position := poOwnerFormCenter;
         Dialog.BorderStyle := bsDialog;
         Dialog.ClientWidth := 520;
-        Dialog.ClientHeight := 368;
+        Dialog.ClientHeight := 420;
+        Prompt := TLabel.Create(Dialog);
+        Prompt.Parent := Dialog;
+        Prompt.SetBounds(12, 8, 496, 18);
+        Prompt.Caption := TUIStateLoader.GetMessage('Terminal.TargetModePrompt');
+        Dialog.FMode := TComboBox.Create(Dialog);
+        Dialog.FMode.Parent := Dialog;
+        Dialog.FMode.SetBounds(12, 28, 496, 24);
+        Dialog.FMode.Style := csDropDownList;
+        Dialog.FMode.Items.Add(TUIStateLoader.GetMessage('Terminal.TargetModeNone'));
+        Dialog.FMode.Items.Add(TUIStateLoader.GetMessage('Terminal.TargetModeTitle'));
+        Dialog.FMode.Items.Add(TUIStateLoader.GetMessage('Terminal.TargetModeAdvanced'));
+        Prompt.FocusControl := Dialog.FMode;
+        Dialog.FModeHint := TLabel.Create(Dialog);
+        Dialog.FModeHint.Parent := Dialog;
+        Dialog.FModeHint.SetBounds(12, 68, 496, 18);
+        Dialog.FLiteral := TComboBox.Create(Dialog);
+        Dialog.FLiteral.Parent := Dialog;
+        Dialog.FLiteral.SetBounds(12, 90, 496, 24);
+        if Assigned(GWinMonitor) then
+            for Window in GWinMonitor.GetVisibleWindowsInfo do
+                if (Trim(Window.WindowTitle) <> '') and
+                    (Dialog.FLiteral.Items.IndexOf(Window.WindowTitle) < 0) then
+                    Dialog.FLiteral.Items.Add(Window.WindowTitle);
+        Dialog.FModeHint.FocusControl := Dialog.FLiteral;
+        Panel := TPanel.Create(Dialog);
+        Panel.Parent := Dialog;
+        Panel.BevelOuter := bvNone;
+        Panel.SetBounds(0, 54, 520, 324);
+        Dialog.FAdvanced := Panel;
         Dialog.FHosts := TCheckListBox.Create(Dialog);
-        Dialog.FHosts.Parent := Dialog;
+        Dialog.FHosts.Parent := Panel;
         Dialog.FHosts.SetBounds(12, 12, 496, 138);
         Dialog.LoadHosts;
-        Dialog.AddButton('TargetAddHost', 12, 158, 112, Dialog.AddHost);
-        Dialog.AddButton('TargetEditHost', 130, 158, 132, Dialog.EditHost);
-        Dialog.AddButton('TargetHostGroups', 268, 158, 112, Dialog.EditGroups);
-        Dialog.AddButton('TargetHostRules', 386, 158, 122, Dialog.EditHostRules);
+        Dialog.AddButton('TargetAddHost', 12, 158, 112, Dialog.AddHost, mrNone, Panel);
+        Dialog.AddButton('TargetEditHost', 130, 158, 132, Dialog.EditHost, mrNone, Panel);
+        Dialog.AddButton('TargetHostGroups', 268, 158, 112, Dialog.EditGroups, mrNone, Panel);
+        Dialog.AddButton('TargetHostRules', 386, 158, 122, Dialog.EditHostRules, mrNone, Panel);
         Dialog.AddPatternFields(194, 244);
-        Dialog.AddButton('TargetMetadata', 12, 298, 280, Dialog.EditMetadata);
-        Dialog.AddButton('TargetPreview', 12, 336, 280, Dialog.Preview);
-        Dialog.AddButton('TargetSave', 310, 336, 96, Dialog.Save);
-        Dialog.AddButton('TargetCancel', 412, 336, 96, nil, mrCancel);
+        Dialog.AddButton('TargetMetadata', 12, 298, 280, Dialog.EditMetadata, mrNone, Panel);
+        Dialog.AddButton('TargetPreview', 12, 384, 184, Dialog.Preview);
+        Dialog.AddButton('TargetPreviewHelp', 202, 384, 102, Dialog.ShowHelp);
+        Dialog.AddButton('TargetSave', 310, 384, 96, Dialog.Save);
+        Dialog.AddButton('TargetCancel', 412, 384, 96, nil, mrCancel);
         Dialog.LoadRules(False);
         Dialog.LoadMetadata;
+        Dialog.FSimpleLocked := Context.DBConnection.ExecSQLScalar(
+            'SELECT EXISTS(SELECT 1 FROM snippet_window_rules WHERE snippet_id = ? AND enabled = 1 ' +
+            'AND COALESCE(notes, '''') <> ? AND COALESCE(notes, '''') NOT LIKE ?)',
+            [SnippetID, SnippetTargetDialogRule, HostMetadataRulePrefix + '%']) = 1;
+        Dialog.FLastMode := Dialog.DetectMode;
+        if Dialog.FLoadedLiteral and (Dialog.FLastMode = 2) then
+            Dialog.FAllow.Text := TRegEx.Escape(Dialog.FLiteral.Text);
+        Dialog.FMode.ItemIndex := Dialog.FLastMode;
+        Dialog.ChangeMode(nil);
+        Dialog.FMode.OnChange := Dialog.ChangeMode;
         Dialog.ShowModal;
     finally
         Dialog.Free;
     end;
 end;
 
-procedure TSnippetTargetsDialog.EditMetadata(Sender: TObject);
-var
-    Values: THostMetadataConditions;
-    FieldName, Value: string;
+function TSnippetTargetsDialog.DetectMode: Integer;
 begin
-    Values := FMetadata;
-    if not InputQuery(TUIStateLoader.GetMessage('Terminal.TargetMetadata'),
-        [TUIStateLoader.GetMessage('Terminal.TargetMetadataAllow'),
-         TUIStateLoader.GetMessage('Terminal.TargetMetadataDeny')], Values) then
+    Result := 2;
+    if FSimpleLocked or (FDeny.Text <> '') or (FMetadata[0] <> '') or (FMetadata[1] <> '') or
+        FMultipleMetadata then
         Exit;
-    for var Condition in Values do
-        if (Trim(Condition) <> '') and not ParseHostMetadataCondition(Condition, FieldName, Value) then
-        begin
-            FContext.MessagesHandler.ShowError(TUIStateLoader.GetMessage('Terminal.TargetMetadataError'));
+    for var I := 0 to FHosts.Items.Count - 1 do
+        if FHosts.Checked[I] then
             Exit;
+    if FLoadedLiteral then
+        Exit(1);
+    if FAllow.Text = '' then
+        Result := 0;
+end;
+
+procedure TSnippetTargetsDialog.ChangeMode(Sender: TObject);
+var
+    NewMode: Integer;
+begin
+    NewMode := FMode.ItemIndex;
+    if (NewMode <> FLastMode) and (NewMode < 2) and (DetectMode = 2) then
+    begin
+        FMode.ItemIndex := FLastMode;
+        FContext.MessagesHandler.ShowError(TUIStateLoader.GetMessage('Terminal.TargetModeKeepRules'));
+        Exit;
+    end;
+    if (NewMode = 2) and (FLastMode = 1) then
+    begin
+        FAllow.Text := TRegEx.Escape(Trim(FLiteral.Text));
+        FLoadedLiteral := False;
+    end;
+    FLastMode := NewMode;
+    FAdvanced.Visible := NewMode = 2;
+    FLiteral.Visible := NewMode = 1;
+    FModeHint.Visible := NewMode <> 2;
+    if NewMode = 1 then
+        FModeHint.Caption := TUIStateLoader.GetMessage('Terminal.TargetModeTitleHint')
+    else
+        FModeHint.Caption := TUIStateLoader.GetMessage('Terminal.TargetModeNoneHint');
+    for var I := 0 to ControlCount - 1 do
+        if (Controls[I] is TButton) then
+            if NewMode = 2 then
+                Controls[I].Top := 384
+            else
+                Controls[I].Top := 128;
+    if NewMode = 2 then
+        ClientHeight := 420
+    else
+        ClientHeight := 164;
+end;
+
+function TSnippetTargetsDialog.AllowPatternMode: string;
+begin
+    if Assigned(FMode) and (FMode.ItemIndex = 1) then
+        Result := 'contains'
+    else
+        Result := 'regex';
+end;
+
+function MetadataCaption(const Condition: string): string;
+var
+    FieldName, Value, LabelKey: string;
+begin
+    if not ParseHostMetadataCondition(Condition, FieldName, Value) then
+        Exit(Condition);
+    if FieldName = 'env' then
+        LabelKey := 'Terminal.TargetEnvironment'
+    else if FieldName = 'name' then
+        LabelKey := 'Terminal.TargetHostName'
+    else
+        LabelKey := 'Terminal.TargetGroupName';
+    Result := TUIStateLoader.GetMessage(LabelKey) + ': ' + Value;
+end;
+
+procedure TSnippetTargetsDialog.ShowHelp(Sender: TObject);
+var
+    Help: TCustomHelpForm;
+begin
+    Help := TCustomHelpForm.Create(Self);
+    try
+        Help.SetContentHtml(Caption, TUIStateLoader.GetMessage('Terminal.TargetPreviewHelpBody'));
+        Help.ShowModal;
+    finally
+        Help.Free;
+    end;
+end;
+
+procedure TSnippetTargetsDialog.EditMetadata(Sender: TObject);
+const
+    LabelKeys: array[0..1] of string = ('TargetMetadataAllow', 'TargetMetadataDeny');
+var
+    Dialog: TSnippetTargetsDialog;
+    Q: TFDQuery;
+    Choices: TStringList;
+    Pickers: array[0..1] of TComboBox;
+    Prompt: TLabel;
+    I, Index: Integer;
+    Condition, FieldName, Value: string;
+begin
+    if FMultipleMetadata then
+    begin
+        FContext.MessagesHandler.ShowError(TUIStateLoader.GetMessage('Terminal.TargetMetadataMultiple'));
+        Exit;
+    end;
+    Dialog := TSnippetTargetsDialog.CreateNew(Self);
+    try
+        Dialog.Caption := TUIStateLoader.GetMessage('Terminal.TargetMetadata');
+        Dialog.Position := poOwnerFormCenter;
+        Dialog.BorderStyle := bsDialog;
+        Dialog.ClientWidth := 520;
+        Dialog.ClientHeight := 184;
+        Choices := TStringList.Create;
+        try
+            Choices.Add('');
+            Q := TFDQuery.Create(nil);
+            try
+                Q.Connection := FContext.DBConnection;
+                Q.SQL.Text := 'SELECT 0 AS ord, ''env='' || trim(env) AS condition FROM hosts ' +
+                    'WHERE user_id = :workspace AND trim(env) <> '''' UNION ' +
+                    'SELECT 1, ''name='' || trim(name) FROM hosts WHERE user_id = :workspace AND trim(name) <> '''' UNION ' +
+                    'SELECT 2, ''group='' || trim(name) FROM host_groups WHERE user_id = :workspace AND trim(name) <> '''' ' +
+                    'ORDER BY 1, 2';
+                Q.ParamByName('workspace').AsInteger := FUserID;
+                Q.Open;
+                while not Q.Eof do
+                begin
+                    Choices.Add(Q.Fields[1].AsString);
+                    Q.Next;
+                end;
+            finally
+                Q.Free;
+            end;
+            for I := Low(FMetadata) to High(FMetadata) do
+            begin
+                Condition := FMetadata[I];
+                if ParseHostMetadataCondition(Condition, FieldName, Value) then
+                    Condition := FieldName + '=' + Value;
+                if Choices.IndexOf(Condition) < 0 then
+                    Choices.Add(Condition);
+            end;
+            for I := Low(Pickers) to High(Pickers) do
+            begin
+                Prompt := TLabel.Create(Dialog);
+                Prompt.Parent := Dialog;
+                Prompt.SetBounds(12, 12 + I * 66, 480, 18);
+                Prompt.Caption := TUIStateLoader.GetMessage('Terminal.' + LabelKeys[I]);
+                Pickers[I] := TComboBox.Create(Dialog);
+                Pickers[I].Parent := Dialog;
+                Pickers[I].Style := csDropDownList;
+                Pickers[I].SetBounds(12, 33 + I * 66, Dialog.ClientWidth - 24, 24);
+                Prompt.FocusControl := Pickers[I];
+                Pickers[I].Items.Add(TUIStateLoader.GetMessage('Terminal.TargetMetadataNone'));
+                for Index := 1 to Choices.Count - 1 do
+                    Pickers[I].Items.Add(MetadataCaption(Choices[Index]));
+                Condition := FMetadata[I];
+                if ParseHostMetadataCondition(Condition, FieldName, Value) then
+                    Condition := FieldName + '=' + Value;
+                Pickers[I].ItemIndex := Choices.IndexOf(Condition);
+            end;
+            Dialog.AddButton('TargetPreviewHelp', 12, 146, 96, ShowHelp);
+            Dialog.AddButton('TargetSave', Dialog.ClientWidth - 212, 146, 96, nil, mrOk);
+            Dialog.AddButton('TargetCancel', Dialog.ClientWidth - 108, 146, 96, nil, mrCancel);
+            if Dialog.ShowModal = mrOk then
+                for I := Low(Pickers) to High(Pickers) do
+                begin
+                    Condition := Choices[Pickers[I].ItemIndex];
+                    if Condition <> FMetadata[I] then
+                    begin
+                        FMetadata[I] := Condition;
+                        FMetadataChanged := True;
+                    end;
+                end;
+        finally
+            Choices.Free;
         end;
-    FMetadata := Values;
+    finally
+        Dialog.Free;
+    end;
 end;
 
 procedure TSnippetTargetsDialog.LoadMetadata;
 var
     Q: TFDQuery;
+    Index: Integer;
+    Seen: array[0..1] of Boolean;
 begin
+    Seen[0] := False;
+    Seen[1] := False;
     Q := TFDQuery.Create(nil);
     try
         Q.Connection := FContext.DBConnection;
@@ -255,8 +481,10 @@ begin
         Q.Open;
         while not Q.Eof do
         begin
-            FMetadata[Ord(Q.Fields[0].AsString = 'deny')] :=
-                Copy(Q.Fields[1].AsString, Length(HostMetadataRulePrefix) + 1, MaxInt);
+            Index := Ord(Q.Fields[0].AsString = 'deny');
+            FMultipleMetadata := FMultipleMetadata or Seen[Index];
+            Seen[Index] := True;
+            FMetadata[Index] := Copy(Q.Fields[1].AsString, Length(HostMetadataRulePrefix) + 1, MaxInt);
             Q.Next;
         end;
     finally
@@ -271,12 +499,61 @@ var
     Conn: TFDConnection;
 begin
     Conn := FContext.DBConnection;
-    Conn.ExecSQL('DELETE FROM snippet_window_rules WHERE snippet_id = ? AND notes LIKE ?',
+    Conn.ExecSQL('DELETE FROM snippet_window_rules WHERE snippet_id = ? AND enabled = 1 AND notes LIKE ?',
         [FSnippetID, HostMetadataRulePrefix + '%']);
     for var I := Low(FMetadata) to High(FMetadata) do
         if Trim(FMetadata[I]) <> '' then
             Conn.ExecSQL('INSERT INTO snippet_window_rules(snippet_id, effect, notes) VALUES(?, ?, ?)',
                 [FSnippetID, Effects[I], HostMetadataRulePrefix + Trim(FMetadata[I])]);
+end;
+
+function TSnippetTargetsDialog.CollectDraft: TSnippetTargetDraft;
+begin
+    Result := Default(TSnippetTargetDraft);
+    for var I := 0 to FHosts.Items.Count - 1 do
+        if FHosts.Checked[I] then
+            Result.Hosts := Result.Hosts + [Int64(NativeInt(FHosts.Items.Objects[I]))];
+    Result.ReplaceMetadata := FMetadataChanged;
+    Result.Metadata := FMetadata;
+    if FMode.ItemIndex = 0 then
+        Exit;
+    Result.LiteralTitle := FMode.ItemIndex = 1;
+    if Result.LiteralTitle then
+    begin
+        Result.AllowTitle := Trim(FLiteral.Text);
+        Exit;
+    end;
+    Result.AllowTitle := Trim(FAllow.Text);
+    Result.DenyTitle := Trim(FDeny.Text);
+end;
+
+function TSnippetTargetsDialog.PreviewVerdict(const Reason: string;
+    const Detail: TTargetPolicyDetail): string;
+var
+    Key: string;
+begin
+    Key := Reason;
+    if Key = '' then
+        Key := 'Terminal.TargetPreviewAllowed';
+    Result := TUIStateLoader.GetMessage(Key);
+    if Detail.HostName <> '' then
+    begin
+        Result := Result + ' · ' + TUIStateLoader.GetMessage('Terminal.TargetHostName') + ': ' + Detail.HostName;
+        if Detail.Environment <> '' then
+            Result := Result + ' · ' + MetadataCaption('env=' + Detail.Environment);
+    end;
+    if Detail.Condition <> '' then
+    begin
+        if Reason = 'Terminal.TargetNoAllow' then
+            Result := TUIStateLoader.GetMessage('Terminal.TargetMetadataMismatch') + ' · ' +
+                TUIStateLoader.GetMessage('Terminal.TargetRequired') + ': ' + MetadataCaption(Detail.Condition) +
+                ' · ' + TUIStateLoader.GetMessage('Terminal.TargetHostName') + ': ' + Detail.HostName +
+                ' · ' + TUIStateLoader.GetMessage('Terminal.TargetEnvironment') + ': ' + Detail.Environment
+        else
+            Result := Result + ' · ' + MetadataCaption(Detail.Condition);
+    end;
+    if (Reason <> '') and Detail.TitleMatched then
+        Result := TUIStateLoader.GetMessage('Terminal.TargetTitleMatched') + ' ' + Result;
 end;
 
 procedure TSnippetTargetsDialog.Preview(Sender: TObject);
@@ -285,14 +562,19 @@ var
     Row: TListItem;
     Window, Current: TWindowMonitorInfo;
     Windows: TArray<TWindowMonitorInfo>;
-    Reason, Verdict: string;
+    Reason: string;
+    Detail: TTargetPolicyDetail;
+    Draft: TSnippetTargetDraft;
     Allowed, Blocked: Integer;
 begin
+    if not ValidateRules then
+        Exit;
+    Draft := CollectDraft;
     Dialog := TTargetPolicyPreview.CreateNew(Self);
     try
         Dialog.BuildView;
         Dialog.Initialize(FContext);
-        Dialog.FStatus.Caption := TUIStateLoader.GetMessage('Terminal.TargetPreviewSaved');
+        Dialog.FStatus.Caption := TUIStateLoader.GetMessage('Terminal.TargetPreviewDraft');
         Allowed := 0;
         Blocked := 0;
         try
@@ -300,22 +582,18 @@ begin
                 Windows := GWinMonitor.GetVisibleWindowsInfo;
             for Window in Windows do
             begin
-                Reason := 'Terminal.TargetDenied';
+                Detail := Default(TTargetPolicyDetail);
+                Reason := 'Terminal.TargetPreviewGlobal';
                 if GWinMonitor.TryGetAllowedTarget(Window.HWND, Current) and
-                    AllowsSnippetWindow(FContext.DBConnection, FSnippetID, FUserID, Current, Windows, Reason) then
-                begin
-                    Inc(Allowed);
-                    Verdict := TUIStateLoader.GetMessage('Terminal.TargetPreviewAllowed');
-                end
+                    PreviewSnippetWindow(FContext.DBConnection, FSnippetID, FUserID, Current, Windows,
+                        Draft, Reason, Detail) then
+                    Inc(Allowed)
                 else
-                begin
                     Inc(Blocked);
-                    Verdict := TUIStateLoader.GetMessage(Reason);
-                end;
                 Row := Dialog.FReport.Items.Add;
                 Row.Caption := Window.WindowTitle;
                 Row.SubItems.Add(Window.ExeName);
-                Row.SubItems.Add(Verdict);
+                Row.SubItems.Add(PreviewVerdict(Reason, Detail));
             end;
             Dialog.FStatus.Caption := Dialog.FStatus.Caption + sLineBreak +
                 TUIStateLoader.GetMessage('Terminal.TargetPreviewCounts', [Allowed, Blocked]);
@@ -380,6 +658,7 @@ var
     Q: TFDQuery;
     Conn: TFDConnection;
     DialogTitle: string;
+    ValidateHost: TInputCloseQueryFunc;
 begin
     Conn := FContext.DBConnection;
     try
@@ -404,17 +683,17 @@ begin
                 Q.Free;
             end;
         end;
-        if not InputQuery(DialogTitle, [TUIStateLoader.GetMessage('Terminal.TargetHostName'),
-            TUIStateLoader.GetMessage('Terminal.TargetHostname'), TUIStateLoader.GetMessage('Terminal.TargetEnvironment'),
-            TUIStateLoader.GetMessage('Terminal.TargetPort'), TUIStateLoader.GetMessage('Terminal.TargetUsername'),
-            TUIStateLoader.GetMessage('Terminal.TargetHostNotes')], Values,
-            function(const Pending: array of string): Boolean
+        ValidateHost := function(const Pending: array of string): Boolean
             begin
                 Result := (Trim(Pending[0]) <> '') and (Trim(Pending[1]) <> '') and
                     TryStrToInt(Trim(Pending[3]), Port) and (Port >= 1) and (Port <= 65535);
                 if not Result then
                     FContext.MessagesHandler.ShowError(TUIStateLoader.GetMessage('Terminal.TargetInvalidHost'));
-            end) then
+            end;
+        if not Vcl.Dialogs.InputQuery(DialogTitle, [TUIStateLoader.GetMessage('Terminal.TargetHostName'),
+            TUIStateLoader.GetMessage('Terminal.TargetHostname'), TUIStateLoader.GetMessage('Terminal.TargetEnvironment'),
+            TUIStateLoader.GetMessage('Terminal.TargetPort'), TUIStateLoader.GetMessage('Terminal.TargetUsername'),
+            TUIStateLoader.GetMessage('Terminal.TargetHostNotes')], Values, ValidateHost) then
             Exit;
         for I := 0 to FHosts.Items.Count - 1 do
             if FHosts.Checked[I] then
@@ -649,7 +928,7 @@ begin
         end
         else
         begin
-            Q.SQL.Text := 'SELECT effect, title_pattern FROM snippet_window_rules ' +
+            Q.SQL.Text := 'SELECT effect, title_pattern, pattern_mode FROM snippet_window_rules ' +
                 'WHERE snippet_id = :id AND notes = ''snippet-target-dialog''';
             Q.ParamByName('id').AsInteger := FSnippetID;
         end;
@@ -657,7 +936,15 @@ begin
         while not Q.Eof do
         begin
             if Q.Fields[0].AsString = 'allow' then
-                FAllow.Text := Q.Fields[1].AsString
+            begin
+                FAllow.Text := Q.Fields[1].AsString;
+                if not ForHost then
+                begin
+                    FLoadedLiteral := Q.Fields[2].AsString = 'contains';
+                    if FLoadedLiteral then
+                        FLiteral.Text := FAllow.Text;
+                end;
+            end
             else
                 FDeny.Text := Q.Fields[1].AsString;
             Q.Next;
@@ -682,6 +969,13 @@ end;
 
 function TSnippetTargetsDialog.ValidateRules: Boolean;
 begin
+    if Assigned(FMode) and (FMode.ItemIndex < 2) then
+    begin
+        Result := (FMode.ItemIndex = 0) or (Trim(FLiteral.Text) <> '');
+        if not Result then
+            FContext.MessagesHandler.ShowError(TUIStateLoader.GetMessage('Terminal.TargetModeTitleHint'));
+        Exit;
+    end;
     Result := TRegexSafety.PatternIsValid(Trim(FAllow.Text)) and
         TRegexSafety.PatternIsValid(Trim(FDeny.Text));
     if not Result then
@@ -704,8 +998,8 @@ var
                 raise Exception.Create(TUIStateLoader.GetMessage('Terminal.TargetHostMissing'));
         end
         else
-            Conn.ExecSQL('INSERT INTO snippet_window_rules(snippet_id, effect, title_pattern, notes) ' +
-                'VALUES(?, ?, ?, ''snippet-target-dialog'')', [FSnippetID, Effect, Pattern]);
+            Conn.ExecSQL('INSERT INTO snippet_window_rules(snippet_id, effect, title_pattern, pattern_mode, notes) ' +
+                'VALUES(?, ?, ?, ?, ?)', [FSnippetID, Effect, Pattern, AllowPatternMode, SnippetTargetDialogRule]);
     end;
 
 begin
@@ -716,6 +1010,15 @@ begin
     else
         Conn.ExecSQL('DELETE FROM snippet_window_rules WHERE snippet_id = ? AND notes = ''snippet-target-dialog''',
             [FSnippetID]);
+    if not ForHost then
+        case FMode.ItemIndex of
+            0: Exit;
+            1:
+                begin
+                    StoreRule('allow', Trim(FLiteral.Text));
+                    Exit;
+                end;
+        end;
     StoreRule('allow', Trim(FAllow.Text));
     StoreRule('deny', Trim(FDeny.Text));
 end;
@@ -760,7 +1063,8 @@ begin
                     Conn.ExecSQL('INSERT INTO snippet_hosts(snippet_id, host_id) VALUES(?, ?)',
                         [FSnippetID, Int64(NativeInt(FHosts.Items.Objects[I]))]);
             StoreRules(False);
-            StoreMetadata;
+            if FMetadataChanged then
+                StoreMetadata;
             Conn.Commit;
         except
             Conn.Rollback;

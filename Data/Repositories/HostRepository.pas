@@ -8,6 +8,25 @@ uses
 
 const
     HostMetadataRulePrefix = 'snippet-target-metadata:';
+    SnippetTargetDialogRule = 'snippet-target-dialog';
+
+type
+    THostMetadataConditions = array[0..1] of string;
+    TSnippetTargetDraft = record
+        Hosts: TArray<Int64>;
+        AllowTitle, DenyTitle: string;
+        LiteralTitle, ReplaceMetadata: Boolean;
+        Metadata: THostMetadataConditions;
+    end;
+    TTargetPolicyDetail = record
+        HostName, Environment, Condition: string;
+        Scope: Integer;
+        TitleMatched: Boolean;
+    end;
+
+function PreviewSnippetWindow(Connection: TFDConnection; SnippetID, UserID: Integer;
+    const Window: TWindowMonitorInfo; const Windows: TArray<TWindowMonitorInfo>;
+    const Draft: TSnippetTargetDraft; out Reason: string; out Detail: TTargetPolicyDetail): Boolean;
 
 function ParseHostMetadataCondition(const Condition: string; out FieldName, Value: string): Boolean;
 function AllowsSnippetTarget(Connection: TFDConnection; SnippetID, UserID: Integer;
@@ -26,6 +45,7 @@ implementation
 
 uses
     Common.RegexSafety,
+    System.StrUtils,
     System.RegularExpressions,
     System.SysUtils;
 
@@ -40,9 +60,10 @@ begin
         ((FieldName = 'env') or (FieldName = 'name') or (FieldName = 'group'));
 end;
 
-function AllowsSnippetTarget(Connection: TFDConnection; SnippetID, UserID: Integer;
-    const Window: TWindowMonitorInfo; out Reason: string;
-    AmbiguousWindow: Boolean; out MatchedHostID: Int64): Boolean;
+function EvaluateSnippetTarget(Connection: TFDConnection; SnippetID, UserID: Integer;
+    const Window: TWindowMonitorInfo; out Reason: string; AmbiguousWindow: Boolean;
+    const Draft: TSnippetTargetDraft; UseDraft: Boolean; out MatchedHostID: Int64;
+    out Detail: TTargetPolicyDetail): Boolean;
 var
     Q: TFDQuery;
     HostID, Candidate: Int64;
@@ -54,7 +75,7 @@ var
     Options: TRegExOptions;
     StartPos, Offset: Integer;
     Found: Boolean;
-    Metadata, FieldName, Value, HostName, HostEnv: string;
+    Metadata, FieldName, Value, HostName, HostEnv, MetadataAllow: string;
     Groups: TArray<string>;
 
     function IsHostChar(C: Char): Boolean;
@@ -145,8 +166,17 @@ var
             Result := False;
     end;
 
+    function IsLinkedHost(ID: Int64): Boolean;
+    begin
+        for var LinkedID in Draft.Hosts do
+            if LinkedID = ID then
+                Exit(True);
+        Result := False;
+    end;
+
 begin
     Reason := '';
+    Detail := Default(TTargetPolicyDetail);
     MatchedHostID := 0;
     Q := TFDQuery.Create(nil);
     try
@@ -163,6 +193,19 @@ begin
         Q.Open;
         HasMetadata := Q.Fields[0].AsInteger <> 0;
         Q.Close;
+        if UseDraft then
+        begin
+            Linked := Length(Draft.Hosts) > 0;
+            if Draft.ReplaceMetadata then
+                HasMetadata := (Draft.Metadata[0] <> '') or (Draft.Metadata[1] <> '');
+        end;
+        if UseDraft and (Draft.AllowTitle <> '') and (Window.WindowTitle <> '') then
+        begin
+            if Draft.LiteralTitle then
+                Detail.TitleMatched := ContainsText(Window.WindowTitle, Draft.AllowTitle)
+            else
+                Detail.TitleMatched := TRegexSafety.IsMatch(Window.WindowTitle, Draft.AllowTitle, [roIgnoreCase]);
+        end;
         if Linked or HasMetadata then
         begin
             if AmbiguousWindow then
@@ -191,7 +234,10 @@ begin
                         Exit(False);
                     end;
                     HostID := Candidate;
-                    Found := not Linked or (Q.FieldByName('linked').AsInteger <> 0);
+                    if UseDraft then
+                        Found := not Linked or IsLinkedHost(Candidate)
+                    else
+                        Found := not Linked or (Q.FieldByName('linked').AsInteger <> 0);
                     HostName := Q.FieldByName('name').AsString;
                     HostEnv := Q.FieldByName('env').AsString;
                 end;
@@ -200,11 +246,20 @@ begin
             Q.Close;
             if not Found then
             begin
-                Reason := 'Terminal.TargetUnknown';
+                if HostID = 0 then
+                    Reason := 'Terminal.TargetUnknown'
+                else
+                begin
+                    Detail.HostName := HostName;
+                    Detail.Environment := HostEnv;
+                    Reason := 'Terminal.TargetHostNotSelected';
+                end;
                 Exit(False);
             end;
         end;
         MatchedHostID := HostID;
+        Detail.HostName := HostName;
+        Detail.Environment := HostEnv;
         if HasMetadata then
         begin
             Q.SQL.Text := 'SELECT g.name FROM host_group_links l JOIN host_groups g ON g.id = l.group_id ' +
@@ -222,10 +277,43 @@ begin
         Q.SQL.Text := 'SELECT 0 AS scope, id, effect, pattern_mode, title_pattern, window_class, process_exe, case_sensitive, priority, '''' AS notes ' +
             'FROM host_window_rules WHERE host_id = :host AND enabled = 1 UNION ALL ' +
             'SELECT 1, id, effect, pattern_mode, title_pattern, window_class, process_exe, case_sensitive, priority, notes ' +
-            'FROM snippet_window_rules WHERE snippet_id = :snippet AND enabled = 1 ' +
-            'ORDER BY scope, priority DESC, id';
+            'FROM snippet_window_rules WHERE snippet_id = :snippet AND enabled = 1 ';
+        if UseDraft then
+        begin
+            Q.SQL.Add('AND COALESCE(notes, '''') <> :dialog');
+            if Draft.ReplaceMetadata then
+                Q.SQL.Add('AND COALESCE(notes, '''') NOT LIKE :metadata');
+            Q.SQL.Add('UNION ALL SELECT 1, 0, ''allow'', :allow_mode, :allow_title, '''', '''', 0, 0, '''' WHERE :allow_title <> ''''');
+            Q.SQL.Add('UNION ALL SELECT 1, 0, ''deny'', ''regex'', :deny_title, '''', '''', 0, 0, '''' WHERE :deny_title <> ''''');
+            if Draft.ReplaceMetadata then
+            begin
+                Q.SQL.Add('UNION ALL SELECT 1, 0, ''allow'', ''regex'', '''', '''', '''', 0, 0, :allow_meta WHERE :allow_meta <> ''''');
+                Q.SQL.Add('UNION ALL SELECT 1, 0, ''deny'', ''regex'', '''', '''', '''', 0, 0, :deny_meta WHERE :deny_meta <> ''''');
+            end;
+        end;
+        Q.SQL.Add('ORDER BY scope, priority DESC, id');
         Q.ParamByName('host').AsLargeInt := HostID;
         Q.ParamByName('snippet').AsInteger := SnippetID;
+        if UseDraft then
+        begin
+            Q.ParamByName('dialog').AsString := SnippetTargetDialogRule;
+            if Draft.LiteralTitle then
+                Q.ParamByName('allow_mode').AsString := 'contains'
+            else
+                Q.ParamByName('allow_mode').AsString := 'regex';
+            Q.ParamByName('allow_title').AsString := Draft.AllowTitle;
+            Q.ParamByName('deny_title').AsString := Draft.DenyTitle;
+            if Draft.ReplaceMetadata then
+            begin
+                Q.ParamByName('metadata').AsString := HostMetadataRulePrefix + '%';
+                Q.ParamByName('allow_meta').AsString := '';
+                Q.ParamByName('deny_meta').AsString := '';
+                if Draft.Metadata[0] <> '' then
+                    Q.ParamByName('allow_meta').AsString := HostMetadataRulePrefix + Draft.Metadata[0];
+                if Draft.Metadata[1] <> '' then
+                    Q.ParamByName('deny_meta').AsString := HostMetadataRulePrefix + Draft.Metadata[1];
+            end;
+        end;
         Q.Open;
         for Scope := Low(HasAllow) to High(HasAllow) do
         begin
@@ -268,6 +356,9 @@ begin
                 if Matches then
                 begin
                     Reason := 'Terminal.TargetDenied';
+                    Detail.Scope := Scope;
+                    if Scope = 2 then
+                        Detail.Condition := FieldName + '=' + Value;
                     Exit(False);
                 end;
             end
@@ -275,35 +366,66 @@ begin
             begin
                 HasAllow[Scope] := True;
                 MatchedAllow[Scope] := MatchedAllow[Scope] or Matches;
+                if Scope = 2 then
+                    MetadataAllow := FieldName + '=' + Value;
             end;
             Q.Next;
         end;
         Result := (not HasAllow[0] or MatchedAllow[0]) and
             (not HasAllow[1] or MatchedAllow[1]) and (not HasAllow[2] or MatchedAllow[2]);
         if not Result then
+        begin
             Reason := 'Terminal.TargetNoAllow';
+            for Scope := Low(HasAllow) to High(HasAllow) do
+                if HasAllow[Scope] and not MatchedAllow[Scope] then
+                begin
+                    Detail.Scope := Scope;
+                    if Scope = 2 then
+                        Detail.Condition := MetadataAllow;
+                    Break;
+                end;
+        end;
     finally
         Q.Free;
     end;
 end;
 
+function IsAmbiguousWindow(const Window: TWindowMonitorInfo;
+    const Windows: TArray<TWindowMonitorInfo>): Boolean;
+begin
+    for var Other in Windows do
+        if (Other.HWND <> Window.HWND) and SameText(Other.WindowTitle, Window.WindowTitle) and
+            SameText(Other.WindowClass, Window.WindowClass) and SameText(Other.ExeName, Window.ExeName) then
+            Exit(True);
+    Result := False;
+end;
+
+function PreviewSnippetWindow(Connection: TFDConnection; SnippetID, UserID: Integer;
+    const Window: TWindowMonitorInfo; const Windows: TArray<TWindowMonitorInfo>;
+    const Draft: TSnippetTargetDraft; out Reason: string; out Detail: TTargetPolicyDetail): Boolean;
+var
+    HostID: Int64;
+begin
+    Result := EvaluateSnippetTarget(Connection, SnippetID, UserID, Window, Reason,
+        IsAmbiguousWindow(Window, Windows), Draft, True, HostID, Detail);
+end;
+
+function AllowsSnippetTarget(Connection: TFDConnection; SnippetID, UserID: Integer;
+    const Window: TWindowMonitorInfo; out Reason: string;
+    AmbiguousWindow: Boolean; out MatchedHostID: Int64): Boolean;
+var
+    Detail: TTargetPolicyDetail;
+begin
+    Result := EvaluateSnippetTarget(Connection, SnippetID, UserID, Window, Reason,
+        AmbiguousWindow, Default(TSnippetTargetDraft), False, MatchedHostID, Detail);
+end;
+
 function AllowsSnippetWindow(Connection: TFDConnection; SnippetID, UserID: Integer;
     const Window: TWindowMonitorInfo; const Windows: TArray<TWindowMonitorInfo>;
     out Reason: string; out MatchedHostID: Int64): Boolean;
-var
-    Other: TWindowMonitorInfo;
-    Ambiguous: Boolean;
 begin
-    Ambiguous := False;
-    for Other in Windows do
-        if (Other.HWND <> Window.HWND) and SameText(Other.WindowTitle, Window.WindowTitle) and
-            SameText(Other.WindowClass, Window.WindowClass) and SameText(Other.ExeName, Window.ExeName) then
-        begin
-            Ambiguous := True;
-            Break;
-        end;
     Result := AllowsSnippetTarget(Connection, SnippetID, UserID, Window, Reason,
-        Ambiguous, MatchedHostID);
+        IsAmbiguousWindow(Window, Windows), MatchedHostID);
 end;
 
 function AllowsSnippetTarget(Connection: TFDConnection; SnippetID, UserID: Integer;

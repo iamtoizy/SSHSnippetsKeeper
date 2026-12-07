@@ -130,7 +130,11 @@ var
 begin
     Text := FLines.Text;
     if Text = FLastText then
+    begin
+        if Length(FLineOffsets) <> FLines.Count then
+            BuildLineOffsets;
         Exit;
+    end;
 
     FLastText := Text;
     FTokens := FEngine.GetTokens(Text);

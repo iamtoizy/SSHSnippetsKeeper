@@ -1,4 +1,4 @@
-unit Common.Localization;
+﻿unit Common.Localization;
 
 interface
 
@@ -234,7 +234,7 @@ begin
     // Ищем блок с именем нашей формы (например, "MainForm")
     // Ищем сначала по имени класса (Надежно!), если не нашли - по имени экземпляра
     if Snapshot.TryGetValue<TJSONObject>(ClassKey, FormObj) or
-       Snapshot.TryGetValue<TJSONObject>(Form.Name, FormObj) or
+       ((Form.Name <> '') and Snapshot.TryGetValue<TJSONObject>(Form.Name, FormObj)) or
        Snapshot.TryGetValue<TJSONObject>(Form.ClassName, FormObj) then
     begin
         // Перебираем только те ключи, которые есть в JSON

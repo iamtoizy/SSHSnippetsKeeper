@@ -35,6 +35,8 @@ type
         [Test]
         procedure ExistingKey_NoIssue;
         [Test]
+        procedure ApplyTranslations_UnnamedForm_UsesOnlyClassKeys;
+        [Test]
         procedure MasterFallback_PrefersSelectedLanguageAndFormatsMissingKey;
         [Test]
         procedure MasterFallback_HandlesMissingBranchAndRecordsIssue;
@@ -51,8 +53,13 @@ type
 implementation
 
 uses
-    System.IOUtils
+    System.IOUtils,
+    Vcl.Forms
     ;
+
+type
+    TLocalizationTestForm = class(TForm)
+    end;
 
 const
     BASE_JSON = '{"Messages":{"Known":{"Text":"ok"}}}';
@@ -77,6 +84,28 @@ function TLocalizationDiagnosticsTests.WriteLanguageFile(const AName, AJson: str
 begin
     Result := TPath.Combine(FDir, AName + '.json');
     TFile.WriteAllText(Result, AJson, TEncoding.UTF8);
+end;
+
+procedure TLocalizationDiagnosticsTests.ApplyTranslations_UnnamedForm_UsesOnlyClassKeys;
+var
+    Form: TLocalizationTestForm;
+begin
+    TUIStateLoader.LoadLanguageFile(WriteLanguageFile('forms',
+        '{"Caption":"Not a form caption","MainForm":{"Caption":"Main"}}'));
+    Form := TLocalizationTestForm.CreateNew(nil);
+    try
+        Form.Caption := 'Preview';
+        Assert.AreEqual('', Form.Name);
+        TUIStateLoader.ApplyTranslations(Form);
+        Assert.AreEqual('Preview', Form.Caption);
+
+        TUIStateLoader.LoadLanguageFile(WriteLanguageFile('class',
+            '{"TLocalizationTestForm":{"Caption":"Translated"}}'));
+        TUIStateLoader.ApplyTranslations(Form);
+        Assert.AreEqual('Translated', Form.Caption);
+    finally
+        Form.Free;
+    end;
 end;
 
 procedure TLocalizationDiagnosticsTests.MissingKey_ReturnsMarkerAndRecordsIssue;

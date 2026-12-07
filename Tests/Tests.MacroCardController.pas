@@ -21,6 +21,8 @@ type
         [Test]
         procedure Rescan_MultiLine_OffsetsAndBufferPos;
         [Test]
+        procedure BufferPos_EmptyBufferAndSingleEmptyLine;
+        [Test]
         procedure TokenAtOffset_HitAndMiss;
         [Test]
         procedure TokenAtBufferPos_MapsCaret;
@@ -61,7 +63,8 @@ type
 implementation
 
 uses
-    System.SysUtils
+    System.SysUtils,
+    SynEditTextBuffer
     ;
 
 function TMacroCardControllerTests.MakeLines(const AText: string): TStringList;
@@ -106,6 +109,40 @@ begin
         Assert.AreEqual(BufferCoord(11, 2), Controller.BufferPosFromOffset(21));
         Assert.AreEqual(21, Controller.OffsetFromBufferPos(BufferCoord(11, 2)));
         Assert.AreEqual(0, Controller.OffsetFromBufferPos(BufferCoord(1, 1)));
+    finally
+        Controller.Free;
+        Lines.Free;
+    end;
+end;
+
+procedure TMacroCardControllerTests.BufferPos_EmptyBufferAndSingleEmptyLine;
+var
+    Lines: TSynEditStringList;
+    Controller: TMacroCardController;
+begin
+    Lines := TSynEditStringList.Create(nil);
+    Controller := TMacroCardController.Create(Lines);
+    try
+        Assert.AreEqual(0, Controller.OffsetFromBufferPos(BufferCoord(1, 1)));
+
+        Lines.Add('');
+        Assert.AreEqual(NativeInt(1), Lines.CountNative);
+        Assert.AreEqual('', Lines.Text);
+        Assert.AreEqual(0, Controller.OffsetFromBufferPos(BufferCoord(1, 1)));
+        Assert.AreEqual(0, Controller.SnapOffsetFromBufferPos(BufferCoord(5, 2)));
+        Assert.AreEqual(BufferCoord(1, 1), Controller.BufferPosFromOffset(0));
+
+        Lines[0] := '{ENTER}';
+        Assert.AreEqual(0, Controller.TokenAtBufferPos(BufferCoord(1, 1)));
+        Lines.Clear;
+        Assert.AreEqual(0, Controller.OffsetFromBufferPos(BufferCoord(1, 1)));
+        Assert.AreEqual(-1, Controller.TokenAtBufferPos(BufferCoord(1, 1)));
+        Assert.AreEqual(BufferCoord(1, 1), Controller.BufferPosFromOffset(0));
+
+        Lines.Add('');
+        Assert.AreEqual(0, Controller.OffsetFromBufferPos(BufferCoord(1, 1)));
+        Assert.AreEqual(0, Controller.SnapOffsetFromBufferPos(BufferCoord(5, 2)));
+        Assert.AreEqual(BufferCoord(1, 1), Controller.BufferPosFromOffset(0));
     finally
         Controller.Free;
         Lines.Free;
