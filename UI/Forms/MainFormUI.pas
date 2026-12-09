@@ -162,6 +162,9 @@ type
         nSettings: TMenuItem;
         N1: TMenuItem;
         actSettings: TAction;
+        nHelp: TMenuItem;
+        nAbout: TMenuItem;
+        actAbout: TAction;
         nSyncDatabase: TMenuItem;
         actSyncDatabase: TAction;
         actRunSnippet: TAction;
@@ -241,6 +244,7 @@ type
         procedure actSavedQueryEditExecute(Sender: TObject);
         procedure actSavedQueryDeleteExecute(Sender: TObject);
         procedure actSecurityReportExecute(Sender: TObject);
+        procedure actAboutExecute(Sender: TObject);
         procedure actExportSnippetsExecute(Sender: TObject);
         procedure actExportBundleExecute(Sender: TObject);
         procedure actImportBundleExecute(Sender: TObject);
@@ -496,6 +500,7 @@ uses
     SequenceOrderDialogUI,
     SettingsFormUI,
     SecurityReportFormUI,
+    AboutFormUI,
     SnippetRunner,
     SnippetViewData,
     System.Math,
@@ -1468,6 +1473,11 @@ end;
 procedure TMainForm.actSnippetHistoryExecute(Sender: TObject);
 begin
     DoShowSnippetHistory;
+end;
+
+procedure TMainForm.actAboutExecute(Sender: TObject);
+begin
+    TAboutForm.Execute(Self, AppContext);
 end;
 
 procedure TMainForm.actSettingsExecute(Sender: TObject);

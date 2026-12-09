@@ -206,6 +206,21 @@
     },
     "nSyncDatabase": {
       "Caption": "Sync with Markdown vault"
+    },
+    "nHelp": {
+      "Caption": "Help"
+    },
+    "nAbout": {
+      "Caption": "About..."
+    }
+  },
+  "AboutForm": {
+    "Caption": "About",
+    "lblVersion": {
+      "Hint": "Click to copy the version to the clipboard"
+    },
+    "lblEmail": {
+      "Hint": "Write to the developer"
     }
   },
   "TagEditorForm": {
@@ -1803,7 +1818,16 @@
       "DebugComponentNotFound": "Component not found on form: %s",
       "DiscardChangesConfirm": "Changes detected that will be lost if you close this window.\n\nClose window without saving changes?",
       "DatabaseBusy": "The database is busy (possibly syncing). Please try again in a few seconds. Details: %s",
-      "UnsyncedDataWarning": "There are changes that have not been exported to the Markdown vault yet.\nThey will not be written to the vault files on exit.\n\nExit anyway?"
+      "UnsyncedDataWarning": "There are changes that have not been exported to the Markdown vault yet.\nThey will not be written to the vault files on exit.\n\nExit anyway?",
+      "Close": "Close"
+    },
+    "About": {
+      "Caption": "About",
+      "Description": "SSH snippets manager: stores commands and configs, runs them on remote hosts over SSH with macros and chains.",
+      "Copyright": "© toizy",
+      "Email": "toizy@yandex.ru",
+      "EmailHint": "Write to the developer",
+      "VersionHint": "Click to copy the version to the clipboard"
     },
     "DB": {
       "SQLExecutionError": "Error executing SQL query: %s",

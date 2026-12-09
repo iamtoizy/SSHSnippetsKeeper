@@ -479,6 +479,12 @@ object MainForm: TMainForm
         Action = actSecurityReport
       end
     end
+    object nHelp: TMenuItem
+      Caption = #1057#1087#1088#1072#1074#1082#1072
+      object nAbout: TMenuItem
+        Action = actAbout
+      end
+    end
   end
   object OpenDialog: TOpenDialog
     Filter = #1041#1072#1079#1099' '#1076#1072#1085#1085#1099#1093' SQLite|*.sqlite|'#1042#1089#1077' '#1092#1072#1081#1083#1099'|*.*'
@@ -6315,6 +6321,11 @@ object MainForm: TMainForm
       Category = 'Other'
       Caption = 'actSettings'
       OnExecute = actSettingsExecute
+    end
+    object actAbout: TAction
+      Category = 'Other'
+      Caption = 'actAbout'
+      OnExecute = actAboutExecute
     end
     object actSyncDatabase: TAction
       Category = 'Database'
