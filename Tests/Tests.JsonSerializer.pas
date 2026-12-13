@@ -85,7 +85,7 @@ const
       '"FirstRunPromptDone":false,"DbDefined":false},"DbProfiles":{},"RecentDatabases":{},' +
       '"TerminalChooserTableView":false,"TerminalChooserGroupByProcess":false,' +
       '"TerminalChooserPreviewVisible":false,"TerminalChooserWidth":0,"TerminalChooserHeight":0,' +
-      '"TerminalChooserPreviewHeight":0,"SecurityScanStrict":false,' +
+       '"TerminalChooserPreviewHeight":0,"SecurityScanStrict":false,' +
       '"SecurityBackgroundScanEnabled":false,"SecurityBackgroundScanIntervalMinutes":0,' +
       '"SecurityBackgroundScanDefined":false,"DbLauncherShowMode":"","DbLauncherDefined":false,' +
       '"Local":{"TimeoutMs":0,"MaxOutputBytes":0,"Mode":"","Defined":false}}';
@@ -218,8 +218,9 @@ procedure TJsonSerializerTests.FromJson_LegacyPartialJson_DefaultsForMissing;
 var
     S: TAppSettings;
 begin
-    S := TJsonSerializer.FromJson<TAppSettings>('{"TagsMatchAll": true}');
+    S := TJsonSerializer.FromJson<TAppSettings>('{"TagsMatchAll": true, "SnippetTargetsMatchesOnly": true}');
     Assert.IsTrue(S.TagsMatchAll);
+    Assert.IsFalse(TJsonSerializer.ToJson<TAppSettings>(S, False).Contains('SnippetTargetsMatchesOnly'));
     Assert.AreEqual('', S.CurrentLanguage);
     Assert.AreEqual(0, S.UISettings.Help.HelpButton.HoverDelay);
     Assert.AreEqual(Integer(0), Integer(Length(S.AllowedApplications.Items)));

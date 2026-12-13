@@ -772,6 +772,9 @@ begin
 
     FConnection.StartTransaction;
     try
+        if (Integer(OldUserID) <> NewUserID) and (Integer(FConnection.ExecSQLScalar(
+            'SELECT EXISTS(SELECT 1 FROM snippet_window_rule_sets WHERE snippet_id = ?)', [SnippetID])) <> 0) then
+            raise Exception.Create(TUIStateLoader.GetMessage('Terminal.TargetSetMoveBlocked'));
         ExecuteSQL('UPDATE snippets SET user_id = ?, category_id = ? WHERE id = ?',
             [NewUserID, NewCategoryID, SnippetID]);
 

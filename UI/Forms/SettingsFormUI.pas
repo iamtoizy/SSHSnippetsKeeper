@@ -133,6 +133,7 @@ type
         bAppProfile: TButton;
         bAppDenyRules: TButton;
         bAppDiag: TButton;
+        bAppTitleSets: TButton;
         tsCounters: TTabSheet;
         lvCounters: TListView;
         pCountersButtons: TPanel;
@@ -159,6 +160,7 @@ type
         procedure bAppProfileClick(Sender: TObject);
         procedure bAppDenyRulesClick(Sender: TObject);
         procedure bAppDiagClick(Sender: TObject);
+        procedure bAppTitleSetsClick(Sender: TObject);
         procedure lvApplicationsSelectItem(Sender: TObject; Item: TListItem; Selected: Boolean);
         procedure lvApplicationsDblClick(Sender: TObject);
         procedure cbVCLStyleChange(Sender: TObject);
@@ -277,6 +279,7 @@ uses
     DbProfilesFormUI,
     PassphraseFormUI,
     WindowDenyBuilderUI,
+    SnippetTargetsUI,
     MacroCounters,
     MacroInputTypes,
     System.IOUtils,
@@ -2269,6 +2272,11 @@ begin
     Rules := FDenyRules;
     if TWindowDenyBuilderDialog.Execute(Self, AppContext, Rules) then
         FDenyRules := Rules;
+end;
+
+procedure TSettingsForm.bAppTitleSetsClick(Sender: TObject);
+begin
+    TSnippetTargetsDialog.ManageTitleRuleSets(Self, AppContext);
 end;
 
 procedure TSettingsForm.bAppDiagClick(Sender: TObject);

@@ -27,7 +27,7 @@ const
     //   5) синхронизировать "PRAGMA user_version" в Database\Schema\000_schema_init.sql
     // Экспортирована в interface, потому что Tests.DbMigrations обращается к ней
     // напрямую через uses. Из implementation тесты не увидят эту константу.
-    APP_DB_VERSION = 17;
+    APP_DB_VERSION = 18;
 
     // Сколько последних резервных копий хранится рядом с файлом БД
     // Экспортирована для тестов (Tests.DbMigrations)
@@ -235,7 +235,7 @@ const
     // Реестр применяемых миграций, по возрастанию версии.
     // v2..v6 в истории не выделялись отдельными шагами - их изменения
     // включены в базовый скрипт V001 (все шаги идемпотентны).
-    MIGRATIONS: array [0..11] of TMigrationStep = (
+    MIGRATIONS: array [0..12] of TMigrationStep = (
         (Version: 1;  ResourceName: 'SCHEMA_MIGRATION_001'),
         (Version: 7;  ResourceName: 'SCHEMA_MIGRATION_007'),
         (Version: 8;  ResourceName: 'SCHEMA_MIGRATION_008'),
@@ -247,7 +247,8 @@ const
         (Version: 14; ResourceName: 'SCHEMA_MIGRATION_014'),
         (Version: 15; ResourceName: 'SCHEMA_MIGRATION_015'),
         (Version: 16; ResourceName: 'SCHEMA_MIGRATION_016'),
-        (Version: 17; ResourceName: 'SCHEMA_MIGRATION_017')
+        (Version: 17; ResourceName: 'SCHEMA_MIGRATION_017'),
+        (Version: 18; ResourceName: 'SCHEMA_MIGRATION_018')
     );
 
 function LoadSQLResource(const ResourceName: string): string;

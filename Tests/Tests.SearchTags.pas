@@ -62,6 +62,8 @@ type
         [Test]
         procedure TargetPolicy_LiteralTitleNeedsNoHost;
         [Test]
+        procedure TargetPolicy_NamedSetSavedAndDraft;
+        [Test]
         procedure AdvancedFTS_BareWord_FindsByTag;
         [Test]
         procedure LanguageLocked_RoundTrip;
@@ -489,6 +491,47 @@ begin
     Assert.IsTrue(Detail.TitleMatched);
     Draft.ReplaceMetadata := True;
     Assert.IsTrue(PreviewSnippetWindow(FConn, SnippetID, 1, Window, nil, Draft, Reason, Detail));
+end;
+
+procedure TSearchTagsTests.TargetPolicy_NamedSetSavedAndDraft;
+var
+    SnippetID: Integer;
+    Window: TWindowMonitorInfo;
+    Draft: TSnippetTargetDraft;
+    Detail: TTargetPolicyDetail;
+    Reason: string;
+begin
+    SnippetID := AddSnippet('named policy', 'echo safe');
+    FConn.ExecSQL('INSERT INTO window_title_rule_sets(id,user_id,name) VALUES(800,1,''Ops'')');
+    FConn.ExecSQL('INSERT INTO snippet_window_rule_sets(snippet_id,user_id,set_id) VALUES(?,1,800)', [SnippetID]);
+    FConn.ExecSQL('INSERT INTO window_title_set_rules(set_id,effect,title_pattern,name,enabled) VALUES ' +
+        '(800,''allow'',''^ops:'',''Ops terminal'',1), (800,''deny'',''prod$'',''Production'',1), ' +
+        '(800,''deny'',''test$'',''Disabled'',0)');
+    Window := Default(TWindowMonitorInfo);
+    Window.WindowTitle := 'OPS: test';
+    Assert.IsTrue(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    Window.WindowTitle := 'other';
+    Assert.IsFalse(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    Assert.AreEqual('Terminal.TargetSetNoAllow', Reason);
+    Window.WindowTitle := 'OPS: prod';
+    Draft := Default(TSnippetTargetDraft);
+    Assert.IsFalse(PreviewSnippetWindow(FConn, SnippetID, 1, Window, nil, Draft, Reason, Detail));
+    Assert.AreEqual('Terminal.TargetSetDenied', Reason);
+    Assert.AreEqual('Ops', Detail.RuleSetName);
+    Assert.AreEqual('Ops terminal', string.Join(',', Detail.MatchedSetAllows));
+    Assert.AreEqual('Production', string.Join(',', Detail.MatchedSetDenies));
+    Draft.ReplaceTitleRuleSet := True;
+    Assert.IsTrue(PreviewSnippetWindow(FConn, SnippetID, 1, Window, nil, Draft, Reason, Detail));
+    Assert.IsFalse(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    Draft.TitleRuleSetID := 800;
+    Assert.IsFalse(PreviewSnippetWindow(FConn, SnippetID, 1, Window, nil, Draft, Reason, Detail));
+    Assert.AreEqual('Terminal.TargetSetDenied', Reason);
+    FConn.ExecSQL('DELETE FROM window_title_set_rules WHERE effect = ''allow''');
+    Window.WindowTitle := 'other';
+    Assert.IsTrue(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    FConn.ExecSQL('INSERT INTO snippet_window_rules(snippet_id,effect,title_pattern) VALUES(?,''deny'',''other'')', [SnippetID]);
+    Assert.IsFalse(AllowsSnippetTarget(FConn, SnippetID, 1, Window, Reason));
+    Assert.AreEqual('Terminal.TargetDenied', Reason);
 end;
 
 procedure TSearchTagsTests.Advanced_HostFilter_MatchesLinkedHostsOnly;

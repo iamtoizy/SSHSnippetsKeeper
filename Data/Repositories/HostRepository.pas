@@ -17,11 +17,15 @@ type
         AllowTitle, DenyTitle: string;
         LiteralTitle, ReplaceMetadata: Boolean;
         Metadata: THostMetadataConditions;
+        ReplaceTitleRuleSet: Boolean;
+        TitleRuleSetID: Int64;
     end;
     TTargetPolicyDetail = record
         HostName, Environment, Condition: string;
         Scope: Integer;
         TitleMatched: Boolean;
+        RuleSetName: string;
+        MatchedSetAllows, MatchedSetDenies: TArray<string>;
     end;
 
 function PreviewSnippetWindow(Connection: TFDConnection; SnippetID, UserID: Integer;
@@ -58,6 +62,76 @@ begin
     Value := Trim(Copy(Condition, Sep + 1, MaxInt));
     Result := (Sep > 0) and (Value <> '') and
         ((FieldName = 'env') or (FieldName = 'name') or (FieldName = 'group'));
+end;
+
+function EvaluateTitleRuleSet(Q: TFDQuery; SnippetID, UserID: Integer;
+    const Title: string; const Draft: TSnippetTargetDraft; UseDraft: Boolean;
+    out Reason: string; var Detail: TTargetPolicyDetail): Boolean;
+var
+    HasAllow, Matches: Boolean;
+    Pattern, RuleName: string;
+    Options: TRegExOptions;
+begin
+    Reason := '';
+    Q.Close;
+    Q.SQL.Text := 'SELECT s.name, r.effect, r.title_pattern, r.name, r.case_sensitive FROM window_title_rule_sets s ' +
+        'LEFT JOIN window_title_set_rules r ON r.set_id = s.id AND r.enabled = 1 ' +
+        'WHERE s.user_id = :workspace AND ';
+    if UseDraft and Draft.ReplaceTitleRuleSet then
+    begin
+        if Draft.TitleRuleSetID = 0 then
+            Exit(True);
+        Q.SQL.Add('s.id = :set_id ORDER BY r.id');
+        Q.ParamByName('set_id').AsLargeInt := Draft.TitleRuleSetID;
+    end
+    else
+    begin
+        Q.SQL.Add('s.id = (SELECT set_id FROM snippet_window_rule_sets ' +
+            'WHERE snippet_id = :snippet AND user_id = :workspace) ORDER BY r.id');
+        Q.ParamByName('snippet').AsInteger := SnippetID;
+    end;
+    Q.ParamByName('workspace').AsInteger := UserID;
+    Q.Open;
+    if Q.Eof and UseDraft and Draft.ReplaceTitleRuleSet then
+    begin
+        Reason := 'Terminal.TargetRuleError';
+        Exit(False);
+    end;
+    HasAllow := False;
+    while not Q.Eof do
+    begin
+        Detail.RuleSetName := Q.Fields[0].AsString;
+        if not Q.Fields[1].IsNull then
+        begin
+            Pattern := Q.Fields[2].AsString;
+            Options := [];
+            if Q.Fields[4].AsInteger = 0 then
+                Options := [roIgnoreCase];
+            RuleName := Q.Fields[3].AsString;
+            if RuleName = '' then
+                RuleName := Pattern;
+            if not TRegexSafety.TryMatch(Title, Pattern, Options, Matches) then
+            begin
+                Reason := 'Terminal.TargetRuleError';
+                Exit(False);
+            end;
+            Matches := Matches and (Title <> '');
+            if Q.Fields[1].AsString = 'allow' then
+            begin
+                HasAllow := True;
+                if Matches then
+                    Detail.MatchedSetAllows := Detail.MatchedSetAllows + [RuleName];
+            end
+            else if Matches then
+                Detail.MatchedSetDenies := Detail.MatchedSetDenies + [RuleName];
+        end;
+        Q.Next;
+    end;
+    if Length(Detail.MatchedSetDenies) > 0 then
+        Reason := 'Terminal.TargetSetDenied'
+    else if HasAllow and (Length(Detail.MatchedSetAllows) = 0) then
+        Reason := 'Terminal.TargetSetNoAllow';
+    Result := Reason = '';
 end;
 
 function EvaluateSnippetTarget(Connection: TFDConnection; SnippetID, UserID: Integer;
@@ -384,7 +458,10 @@ begin
                         Detail.Condition := MetadataAllow;
                     Break;
                 end;
-        end;
+        end
+        else
+            Result := EvaluateTitleRuleSet(Q, SnippetID, UserID, Window.WindowTitle,
+                Draft, UseDraft, Reason, Detail);
     finally
         Q.Free;
     end;

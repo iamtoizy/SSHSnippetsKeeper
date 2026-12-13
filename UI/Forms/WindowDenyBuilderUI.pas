@@ -23,6 +23,11 @@ type
     // заголовка окна из текстовых режимов без ручного написания
     // выражений. Живое превью показывает, какие из открытых окон
     // правило запретит; двойной клик по окну подставляет его заголовок
+    TTargetTitleRule = record
+        Rule: TGlobalTitleDenyRule;
+        Deny: Boolean;
+    end;
+
     TWindowDenyBuilderDialog = class(TBaseForm)
         lblTitle: TLabel;
         pList: TPanel;
@@ -78,6 +83,10 @@ type
         FColFitter: TListViewColumnFitter;
         FDirty: Boolean;
         FActiveTemplateName: string;
+        FRuleListTitleKey: string;
+        FDenies: TArray<Boolean>;
+        FEffect: TComboBox;
+        function EffectText(AIndex: Integer): string;
         function CurrentMode: TTitlePatternMode;
         function CurrentPattern: string;
         function RuleDisplayName(const ARule: TGlobalTitleDenyRule): string;
@@ -101,8 +110,11 @@ type
         class function RunDialog(AOwner: TComponent; AppContext: IAppContext;
             ASingleMode: Boolean; const APattern: string;
             var ARules: TArray<TGlobalTitleDenyRule>;
-            out ANewPattern: string): Boolean;
+            out ANewPattern: string; var ADenies: TArray<Boolean>;
+            const ARuleListTitleKey: string = ''): Boolean;
     public
+        class function ExecuteRuleList(AOwner: TComponent; AppContext: IAppContext;
+            var ARules: TArray<TTargetTitleRule>): Boolean;
         // Редактирование всего deny-набора (раздел настроек)
         class function Execute(AOwner: TComponent; AppContext: IAppContext;
             var ARules: TArray<TGlobalTitleDenyRule>): Boolean;
@@ -138,8 +150,9 @@ class function TWindowDenyBuilderDialog.Execute(AOwner: TComponent;
     AppContext: IAppContext; var ARules: TArray<TGlobalTitleDenyRule>): Boolean;
 var
     NewPattern: string;
+    Denies: TArray<Boolean>;
 begin
-    Result := RunDialog(AOwner, AppContext, False, '', ARules, NewPattern);
+    Result := RunDialog(AOwner, AppContext, False, '', ARules, NewPattern, Denies);
 end;
 
 class function TWindowDenyBuilderDialog.ExecuteSingle(AOwner: TComponent;
@@ -147,17 +160,48 @@ class function TWindowDenyBuilderDialog.ExecuteSingle(AOwner: TComponent;
     out ANewPattern: string): Boolean;
 var
     Rules: TArray<TGlobalTitleDenyRule>;
+    Denies: TArray<Boolean>;
 begin
-    Result := RunDialog(AOwner, AppContext, True, APattern, Rules, ANewPattern);
+    Result := RunDialog(AOwner, AppContext, True, APattern, Rules, ANewPattern, Denies);
 end;
 
-class function TWindowDenyBuilderDialog.RunDialog(AOwner: TComponent;
-    AppContext: IAppContext; ASingleMode: Boolean; const APattern: string;
+class function TWindowDenyBuilderDialog.ExecuteRuleList(AOwner: TComponent;
+    AppContext: IAppContext; var ARules: TArray<TTargetTitleRule>): Boolean;
+var
+    NewPattern: string;
+    Rules: TArray<TGlobalTitleDenyRule>;
+    Denies: TArray<Boolean>;
+    I: Integer;
+begin
+    SetLength(Rules, Length(ARules));
+    SetLength(Denies, Length(ARules));
+    for I := 0 to High(ARules) do
+    begin
+        Rules[I] := ARules[I].Rule;
+        Denies[I] := ARules[I].Deny;
+    end;
+    Result := RunDialog(AOwner, AppContext, False, '', Rules, NewPattern, Denies, 'Terminal.TargetSetEdit');
+    if Result then
+    begin
+        SetLength(ARules, Length(Rules));
+        for I := 0 to High(Rules) do
+        begin
+            ARules[I].Rule := Rules[I];
+            ARules[I].Deny := Denies[I];
+        end;
+    end;
+end;
+
+class function TWindowDenyBuilderDialog.RunDialog(AOwner: TComponent; AppContext: IAppContext;
+    ASingleMode: Boolean; const APattern: string;
     var ARules: TArray<TGlobalTitleDenyRule>;
-    out ANewPattern: string): Boolean;
+    out ANewPattern: string; var ADenies: TArray<Boolean>; const ARuleListTitleKey: string): Boolean;
 var
     Instance: TWindowDenyBuilderDialog;
     Mode: TTitlePatternMode;
+    NextTop: Integer;
+    Col: TListColumn;
+    L: TLabel;
 begin
     Result := False;
     ANewPattern := '';
@@ -166,29 +210,62 @@ begin
     try
         Instance.Initialize(AppContext);
         Instance.FSingleMode := ASingleMode;
+        Instance.FRuleListTitleKey := ARuleListTitleKey;
         Instance.FEditingIndex := -1;
         Instance.FDirty := False;
         Instance.FColFitter := TListViewColumnFitter.Create(Instance, Instance.lvPreview);
 
         if ASingleMode then
-        begin
-            Instance.Caption := TUIStateLoader.GetMessage('Settings.DenyRulesSingleTitle');
-            Instance.lblTitle.Caption := TUIStateLoader.GetMessage('Settings.DenyRulesSingleTitle');
-            // Список правил и панель шаблонов скрываются, редактор поднимается наверх
-            Instance.pTemplates.Visible := False;
-            Instance.pList.Visible := False;
-            Instance.pEditor.Top := Instance.lblTitle.Top + Instance.lblTitle.Height + Instance.ScaleValue(5);
-            Instance.pPreview.Top := Instance.pEditor.Top + Instance.pEditor.Height;
-            Instance.ClientHeight := Instance.pPreview.Top + Instance.pPreview.Height + Instance.pBottom.Height;
-        end
+            Instance.Caption := TUIStateLoader.GetMessage('Settings.DenyRulesSingleTitle')
+        else if ARuleListTitleKey <> '' then
+            Instance.Caption := TUIStateLoader.GetMessage(ARuleListTitleKey)
         else
-        begin
             Instance.Caption := TUIStateLoader.GetMessage('Settings.DenyRulesTitle');
-            Instance.lblTitle.Caption := TUIStateLoader.GetMessage('Settings.DenyRulesTitle');
-            Instance.pList.Top := 62;
-            Instance.pEditor.Top := 204;
-            Instance.pPreview.Top := 470;
+        Instance.lblTitle.Caption := Instance.Caption;
+        Instance.pTemplates.Visible := not ASingleMode and (ARuleListTitleKey = '');
+        Instance.pList.Visible := not ASingleMode;
+        Instance.bImport.Visible := Instance.pTemplates.Visible;
+        Instance.bExport.Visible := Instance.pTemplates.Visible;
+
+        if ARuleListTitleKey <> '' then
+        begin
+            Instance.FDenies := Copy(ADenies, 0, Length(ADenies));
+            L := TLabel.Create(Instance);
+            L.Parent := Instance.pEditor;
+            L.Caption := TUIStateLoader.GetMessage('Terminal.TargetSetAction');
+            L.Left := Instance.bCapture.Left;
+            L.Top := Instance.lblMode.Top;
+            Instance.bCapture.Visible := False;
+            Instance.FEffect := TComboBox.Create(Instance);
+            Instance.FEffect.Parent := Instance.pEditor;
+            Instance.FEffect.Style := csDropDownList;
+            Instance.FEffect.SetBounds(L.Left, Instance.cbMode.Top, Instance.ScaleValue(250), Instance.cbMode.Height);
+            Instance.FEffect.Items.Add(TUIStateLoader.GetMessage('Terminal.TargetSetAllowRules'));
+            Instance.FEffect.Items.Add(TUIStateLoader.GetMessage('Terminal.TargetSetDenyRules'));
+            Instance.FEffect.ItemIndex := 0;
+            Instance.FEffect.OnChange := Instance.cbModeChange;
+            L.FocusControl := Instance.FEffect;
+            Instance.lvRules.Columns[0].Width := Instance.ScaleValue(110);
+            Instance.lvRules.Columns[1].Width := Instance.ScaleValue(185);
+            Col := Instance.lvRules.Columns.Add;
+            Col.Caption := L.Caption;
+            Col.Width := Instance.ScaleValue(140);
         end;
+
+        NextTop := Instance.lblTitle.Top + Instance.lblTitle.Height + Instance.ScaleValue(5);
+        if Instance.pTemplates.Visible then
+        begin
+            Instance.pTemplates.Top := NextTop;
+            Inc(NextTop, Instance.pTemplates.Height);
+        end;
+        if Instance.pList.Visible then
+        begin
+            Instance.pList.Top := NextTop;
+            Inc(NextTop, Instance.pList.Height);
+        end;
+        Instance.pEditor.Top := NextTop;
+        Instance.pPreview.Top := NextTop + Instance.pEditor.Height + Instance.ScaleValue(4);
+        Instance.ClientHeight := Instance.pPreview.Top + Instance.pPreview.Height + Instance.pBottom.Height;
 
         Instance.leName.EditLabel.Caption := TUIStateLoader.GetMessage('Settings.DenyRulesName');
         Instance.lblMode.Caption := TUIStateLoader.GetMessage('Settings.DenyRulesMode');
@@ -222,17 +299,12 @@ begin
         Instance.bExport.Caption := TUIStateLoader.GetMessage('Settings.DenySetsExportBtn');
 
         if ASingleMode then
-        begin
-            Instance.leText.Text := APattern;
-            Instance.pTemplates.Visible := False;
-            // Политика - это набор правил, в одиночном редакторе ей не место
-            Instance.bImport.Visible := False;
-            Instance.bExport.Visible := False;
-        end
+            Instance.leText.Text := APattern
         else
         begin
             Instance.FRules := Copy(ARules, 0, Length(ARules));
-            Instance.LoadTemplatesCombo(ARules);
+            if ARuleListTitleKey = '' then
+                Instance.LoadTemplatesCombo(ARules);
             Instance.RebuildRuleList;
             if Length(Instance.FRules) > 0 then
                 Instance.lvRules.ItemIndex := 0;
@@ -253,9 +325,11 @@ begin
             else
             begin
                 ARules := Instance.FRules;
+                ADenies := Instance.FDenies;
                 // Запоминаем, какой шаблон был активен при закрытии: при
                 // следующем открытии диалога комбо подсветит его
-                Instance.SaveActiveTemplateName;
+                if ARuleListTitleKey = '' then
+                    Instance.SaveActiveTemplateName;
             end;
             Result := True;
         end;
@@ -289,6 +363,11 @@ begin
     Result := TRegexSafety.PatternIsValid(APattern);
 end;
 
+function TWindowDenyBuilderDialog.EffectText(AIndex: Integer): string;
+begin
+    Result := FEffect.Items[Ord(FDenies[AIndex])];
+end;
+
 procedure TWindowDenyBuilderDialog.ResetEditor;
 begin
     // Редактор без выбранного правила: пустые поля, дефолтный режим.
@@ -301,6 +380,8 @@ begin
         cbMode.ItemIndex := Ord(pmContains);
         chkCase.Checked := False;
         chkEnabled.Checked := True;
+        if Assigned(FEffect) then
+            FEffect.ItemIndex := 0;
     finally
         FUpdating := False;
     end;
@@ -317,6 +398,8 @@ begin
         leText.Text := ARule.Pattern;
         chkCase.Checked := ARule.CaseSensitive;
         chkEnabled.Checked := ARule.Enabled;
+        if Assigned(FEffect) then
+            FEffect.ItemIndex := Ord(FDenies[FEditingIndex]);
     finally
         FUpdating := False;
     end;
@@ -337,6 +420,8 @@ begin
     Rule.CaseSensitive := chkCase.Checked;
     Rule.Enabled := chkEnabled.Checked;
     FRules[AIndex] := Rule;
+    if Assigned(FEffect) then
+        FDenies[AIndex] := FEffect.ItemIndex = 1;
 end;
 
 procedure TWindowDenyBuilderDialog.UpdateRuleRow(AIndex: Integer);
@@ -359,6 +444,8 @@ begin
             else
                 Item.SubItems[1] := TUIStateLoader.GetMessage('Settings.DenyRulesOff');
         end;
+        if Assigned(FEffect) then
+            Item.SubItems[2] := EffectText(AIndex);
     finally
         Item.SubItems.EndUpdate;
     end;
@@ -381,6 +468,8 @@ begin
                 Item.SubItems.Add(TUIStateLoader.GetMessage('Settings.DenyRulesOn'))
             else
                 Item.SubItems.Add(TUIStateLoader.GetMessage('Settings.DenyRulesOff'));
+            if Assigned(FEffect) then
+                Item.SubItems.Add(EffectText(I));
         end;
     finally
         lvRules.Items.EndUpdate;
@@ -462,7 +551,7 @@ begin
         for Info in Raw do
         begin
             Matched := TProcessProfile.EvaluateGlobalDeny(Info.WindowTitle, EvaluateRules, MatchedRule);
-            if FSingleMode then
+            if FSingleMode or (FRuleListTitleKey <> '') then
             begin
                 if Matched then
                     StatusText := TUIStateLoader.GetMessage('Settings.DenyRulesPreviewMatch')
@@ -533,6 +622,26 @@ var
     Rule: TGlobalTitleDenyRule;
     NewIndex: Integer;
 begin
+    if Assigned(FEffect) and ((FEditingIndex >= 0) or (Trim(leText.Text) = '')) then
+    begin
+        Rule := Default(TGlobalTitleDenyRule);
+        Rule.Enabled := True;
+        NewIndex := Length(FRules);
+        FRules := FRules + [Rule];
+        FDenies := FDenies + [False];
+        FUpdating := True;
+        try
+            RebuildRuleList;
+            lvRules.ItemIndex := NewIndex;
+        finally
+            FUpdating := False;
+        end;
+        FEditingIndex := NewIndex;
+        ResetEditor;
+        leText.SetFocus;
+        MarkDirty;
+        Exit;
+    end;
     if Trim(leText.Text) = '' then
     begin
         MessagesHandler.ShowError(TUIStateLoader.GetMessage('Settings.DenyRulesEmptyText'));
@@ -556,6 +665,8 @@ begin
     NewIndex := Length(FRules);
     SetLength(FRules, NewIndex + 1);
     FRules[NewIndex] := Rule;
+    if Assigned(FEffect) then
+        FDenies := FDenies + [FEffect.ItemIndex = 1];
 
     FUpdating := True;
     try
@@ -585,6 +696,8 @@ begin
     for I := Index to High(FRules) - 1 do
         FRules[I] := FRules[I + 1];
     SetLength(FRules, Length(FRules) - 1);
+    if Assigned(FEffect) then
+        Delete(FDenies, Index, 1);
 
     FEditingIndex := -1;
     RebuildRuleList;
@@ -592,7 +705,7 @@ begin
 
     // После удаления правила ничего не выбрано: пустой редактор, иначе
     // превью блокирует окна по тексту удалённого правила
-    if Length(FRules) = 0 then
+    if (Length(FRules) = 0) or Assigned(FEffect) then
         ResetEditor
     else
     begin

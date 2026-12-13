@@ -280,12 +280,11 @@ begin
     Migrator := TDatabaseMigrator.Create(FConn, ':memory:', LoadMigrationSQL);
     try
         Migrator.Run;
-        // V016 и V017 обе применяются: тест останавливался на V015
-        Assert.AreEqual(2, Migrator.AppliedCount);
+        Assert.AreEqual(APP_DB_VERSION - 15, Migrator.AppliedCount);
     finally
         Migrator.Free;
     end;
-    Assert.AreEqual(17, Integer(FConn.ExecSQLScalar('PRAGMA user_version')));
+    Assert.AreEqual(APP_DB_VERSION, Integer(FConn.ExecSQLScalar('PRAGMA user_version')));
     Assert.AreEqual('typed', string(FConn.ExecSQLScalar('SELECT status FROM snippet_runs')));
 
     Audit := TRunAuditService.Create(TRunAuditRepository.Create(FConn),
@@ -356,13 +355,12 @@ begin
     Migrator := TDatabaseMigrator.Create(FConn, ':memory:', LoadMigrationSQL);
     try
         Migrator.Run;
-        // Остановились на V016: догоняет только V017
-        Assert.AreEqual(1, Migrator.AppliedCount);
+        Assert.AreEqual(APP_DB_VERSION - 16, Migrator.AppliedCount);
     finally
         Migrator.Free;
     end;
 
-    Assert.AreEqual(17, Integer(FConn.ExecSQLScalar('PRAGMA user_version')));
+    Assert.AreEqual(APP_DB_VERSION, Integer(FConn.ExecSQLScalar('PRAGMA user_version')));
 
     // Старый шаг читается с дефолтами: таймаут 0, окно '', coe 0, vars ''
     Assert.AreEqual(4, Integer(FConn.ExecSQLScalar(

@@ -479,6 +479,15 @@ object SettingsForm: TSettingsForm
           TabOrder = 6
           OnClick = bAppDiagClick
         end
+        object bAppTitleSets: TButton
+          Left = 455
+          Top = 36
+          Width = 157
+          Height = 25
+          Caption = #1053#1072#1073#1086#1088#1099' '#1079#1072#1075#1086#1083#1086#1074#1082#1086#1074'...'
+          TabOrder = 7
+          OnClick = bAppTitleSetsClick
+        end
       end
     end
     object tsGeneral: TTabSheet
